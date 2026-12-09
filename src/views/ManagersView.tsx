@@ -1,0 +1,1136 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Briefcase,
+  Users,
+  Copy,
+  Check,
+  Plus,
+  Send,
+  MessageCircle,
+  Edit2,
+  Trash2,
+  AlertTriangle,
+  X,
+  Phone,
+  Mail,
+  CheckCircle2,
+  AlertCircle,
+  Globe,
+  MapPin,
+  Lock,
+  Eye,
+  EyeOff,
+  Home,
+  Shield,
+} from 'lucide-react';
+import { User, ManagerProfile, UserStatus } from '../types';
+import {
+  getAllManagers,
+  getAllUsers,
+  adminUpdateManager,
+  deleteManagerProfile,
+  adminCreateUser,
+  subscribeToStore,
+} from '../lib/storage';
+
+interface ManagersViewProps {
+  currentUser: User;
+  onStartChatWithUser?: (userId: string) => void;
+}
+
+export const ManagersView: React.FC<ManagersViewProps> = ({ currentUser, onStartChatWithUser }) => {
+  const [managers, setManagers] = useState<ManagerProfile[]>(getAllManagers());
+  const [users, setUsers] = useState<User[]>(getAllUsers());
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  // Edit Manager state
+  const [editManager, setEditManager] = useState<ManagerProfile | null>(null);
+  const [editFormData, setEditFormData] = useState<{
+    name: string;
+    email: string;
+    photo: string;
+    status: UserStatus;
+    telegram: string;
+    whatsapp: string;
+    phone: string;
+    country: string;
+    city: string;
+    state: string;
+    address: string;
+    zipCode: string;
+    referralCode: string;
+    bio: string;
+    auditReason: string;
+  }>({
+    name: '',
+    email: '',
+    photo: '',
+    status: 'active',
+    telegram: '',
+    whatsapp: '',
+    phone: '',
+    country: 'Bangladesh',
+    city: '',
+    state: '',
+    address: '',
+    zipCode: '',
+    referralCode: '',
+    bio: '',
+    auditReason: '',
+  });
+
+  // Delete Manager state
+  const [deleteTarget, setDeleteTarget] = useState<ManagerProfile | null>(null);
+  const [deleteReason, setDeleteReason] = useState<string>('');
+
+  // Add Manager modal state
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [showAddPassword, setShowAddPassword] = useState(false);
+  const [addFormData, setAddFormData] = useState({
+    name: '',
+    email: '',
+    password: '',
+    phone: '',
+    telegram: '@manager',
+    whatsapp: '+8801700000000',
+    country: 'Bangladesh',
+    address: '',
+    city: '',
+    state: '',
+    zipCode: '',
+    status: 'active' as UserStatus,
+  });
+
+  const isSuperAdmin = currentUser.role === 'super_admin';
+
+  // Real-time synchronization
+  useEffect(() => {
+    const unsubscribe = subscribeToStore(() => {
+      setManagers(getAllManagers());
+      setUsers(getAllUsers());
+    });
+    return () => unsubscribe();
+  }, []);
+
+  const showToast = (type: 'success' | 'error', message: string) => {
+    setNotification({ type, message });
+    setTimeout(() => setNotification(null), 4000);
+  };
+
+  const handleCopyLink = (id: string, url: string) => {
+    navigator.clipboard.writeText(url);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  // Open Edit Modal
+  const handleOpenEdit = (m: ManagerProfile) => {
+    setEditManager(m);
+    setEditFormData({
+      name: m.name,
+      email: m.email,
+      photo: m.photo || '',
+      status: m.status || 'active',
+      telegram: m.telegram || '',
+      whatsapp: m.whatsapp || '',
+      phone: m.phone || '',
+      country: m.country || 'Bangladesh',
+      city: m.city || '',
+      state: m.state || '',
+      address: m.address || '',
+      zipCode: m.zipCode || '',
+      referralCode: m.referralCode || '',
+      bio: m.bio || '',
+      auditReason: 'Super Admin updated affiliate manager details',
+    });
+  };
+
+  // Submit Edit
+  const handleSaveEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editManager) return;
+
+    const res = adminUpdateManager(
+      editManager.id,
+      {
+        name: editFormData.name.trim(),
+        email: editFormData.email.trim(),
+        photo: editFormData.photo.trim() || editManager.photo,
+        status: editFormData.status,
+        telegram: editFormData.telegram.trim(),
+        whatsapp: editFormData.whatsapp.trim(),
+        phone: editFormData.phone.trim(),
+        country: editFormData.country.trim(),
+        city: editFormData.city.trim(),
+        state: editFormData.state.trim(),
+        address: editFormData.address.trim(),
+        zipCode: editFormData.zipCode.trim(),
+        referralCode: editFormData.referralCode.trim(),
+        referralUrl: `https://cpa.clickdealer.network/register?ref=${editFormData.referralCode.trim()}`,
+        bio: editFormData.bio.trim(),
+      },
+      currentUser,
+      editFormData.auditReason
+    );
+
+    if (res.success) {
+      showToast('success', `ম্যানেজার "${editFormData.name}"-এর তথ্য সফলভাবে আপডেট হয়েছে!`);
+      setEditManager(null);
+      setManagers(getAllManagers());
+      setUsers(getAllUsers());
+    } else {
+      showToast('error', res.error || 'আপডেট করতে ব্যর্থ হয়েছে');
+    }
+  };
+
+  // Open Delete Modal
+  const handleOpenDelete = (m: ManagerProfile) => {
+    if (m.userId === currentUser.id) {
+      showToast('error', 'আপনি নিজের অ্যাকাউন্ট ডিলেট করতে পারবেন না!');
+      return;
+    }
+    setDeleteTarget(m);
+    setDeleteReason('Management restructuring / inactive manager termination');
+  };
+
+  // Submit Delete
+  const handleConfirmDelete = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deleteTarget) return;
+
+    const res = deleteManagerProfile(deleteTarget.id, currentUser, deleteReason);
+    if (res.success) {
+      showToast(
+        'success',
+        `ম্যানেজার "${deleteTarget.name}" (${deleteTarget.email}) এবং তার অ্যাকাউন্ট স্থায়ীভাবে ডিলেট করা হয়েছে।`
+      );
+      setDeleteTarget(null);
+      setManagers(getAllManagers());
+      setUsers(getAllUsers());
+    } else {
+      showToast('error', res.error || 'ম্যানেজার ডিলেট করা যায়নি');
+    }
+  };
+
+  // Create Manager
+  const handleCreateManager = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!addFormData.name.trim() || !addFormData.email.trim() || !addFormData.password.trim()) {
+      showToast('error', 'পুরো নাম, ইমেইল এবং পাসওয়ার্ড পূরণ করা আবশ্যক!');
+      return;
+    }
+
+    const res = adminCreateUser(
+      {
+        name: addFormData.name.trim(),
+        email: addFormData.email.trim(),
+        password: addFormData.password.trim(),
+        role: 'manager',
+        status: addFormData.status,
+        country: addFormData.country.trim() || 'Bangladesh',
+        city: addFormData.city.trim(),
+        state: addFormData.state.trim(),
+        address: addFormData.address.trim(),
+        zipCode: addFormData.zipCode.trim(),
+        phone: addFormData.phone.trim(),
+        telegram: addFormData.telegram.trim(),
+        whatsapp: addFormData.whatsapp.trim(),
+        bio: 'Affiliate Account Manager',
+      },
+      currentUser
+    );
+
+    if (res.success) {
+      showToast('success', `নতুন ম্যানেজার "${addFormData.name}" সফলভাবে যুক্ত করা হয়েছে!`);
+      setIsAddModalOpen(false);
+      setAddFormData({
+        name: '',
+        email: '',
+        password: '',
+        phone: '',
+        telegram: '@manager',
+        whatsapp: '+8801700000000',
+        country: 'Bangladesh',
+        address: '',
+        city: '',
+        state: '',
+        zipCode: '',
+        status: 'active',
+      });
+      setManagers(getAllManagers());
+      setUsers(getAllUsers());
+    } else {
+      showToast('error', res.error || 'ম্যানেজার তৈরি করা যায়নি');
+    }
+  };
+
+  return (
+    <div className="space-y-6 animate-in fade-in duration-300">
+      {/* Toast Notification */}
+      {notification && (
+        <div
+          className={`p-4 rounded-xl border flex items-center justify-between shadow-lg animate-in slide-in-from-top-2 duration-200 ${
+            notification.type === 'success'
+              ? 'bg-emerald-950/80 border-emerald-500/40 text-emerald-200'
+              : 'bg-rose-950/80 border-rose-500/40 text-rose-200'
+          }`}
+        >
+          <div className="flex items-center space-x-2">
+            {notification.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+            )}
+            <span className="text-xs font-medium">{notification.message}</span>
+          </div>
+          <button
+            onClick={() => setNotification(null)}
+            className="p-1 hover:bg-white/10 rounded-lg text-slate-300"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-white tracking-wide flex items-center space-x-2">
+            <Briefcase className="w-5 h-5 text-purple-400" />
+            <span>অ্যাফিলিয়েট ম্যানেজার প্যানেল (Managers Roster & Control)</span>
+          </h2>
+          <p className="text-xs text-slate-400 mt-0.5">
+            ম্যানেজারদের বিবরণ, রেফারেল লিংক, পাবলিশার সংখ্যা পর্যবেক্ষণ, এডিট ও ডিলেট নিয়ন্ত্রণ।
+          </p>
+        </div>
+
+        {isSuperAdmin && (
+          <button
+            onClick={() => setIsAddModalOpen(true)}
+            className="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-semibold flex items-center space-x-2 shadow-lg shadow-purple-600/20 transition-all shrink-0 self-start sm:self-auto"
+          >
+            <Plus className="w-4 h-4" />
+            <span>নতুন ম্যানেজার যোগ করুন (Add Manager)</span>
+          </button>
+        )}
+      </div>
+
+      {/* Managers Cards Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {managers.length === 0 ? (
+          <div className="col-span-2 py-12 text-center text-slate-500 text-xs bg-slate-900/50 rounded-2xl border border-slate-800">
+            কোনো ম্যানেজার অ্যাকাউন্ট পাওয়া যায়নি।
+          </div>
+        ) : (
+          managers.map((m) => {
+            const isSelf = m.userId === currentUser.id;
+            return (
+              <div
+                key={m.id}
+                className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4 hover:border-slate-700 transition-all"
+              >
+                <div className="flex items-start justify-between">
+                  <div className="flex items-center space-x-3.5">
+                    <img
+                      src={m.photo}
+                      alt={m.name}
+                      className="w-12 h-12 rounded-xl object-cover border border-purple-500/40"
+                    />
+                    <div>
+                      <div className="flex items-center space-x-2">
+                        <h3 className="text-sm font-bold text-white">{m.name}</h3>
+                        {isSelf && (
+                          <span className="text-[9px] px-1.5 py-0.2 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 font-mono">
+                            You
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-400">{m.email}</p>
+                      <div className="flex items-center space-x-2 text-[10px] text-purple-300 font-semibold mt-0.5">
+                        <span>Code: {m.referralCode}</span>
+                        <span>•</span>
+                        <span>{m.assignedPublisherCount} পাবলিশার বরাদ্দ</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center space-x-2">
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase border ${
+                        m.status === 'active'
+                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                          : m.status === 'pending'
+                          ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                          : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                      }`}
+                    >
+                      {m.status}
+                    </span>
+
+                    {/* Admin Action Buttons */}
+                    {isSuperAdmin && (
+                      <div className="flex items-center space-x-1">
+                        <button
+                          onClick={() => handleOpenEdit(m)}
+                          className="p-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/35 text-indigo-300 border border-indigo-500/30 transition-colors"
+                          title="ম্যানেজার এডিট করুন (Edit Manager)"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+
+                        {isSelf ? (
+                          <button
+                            disabled
+                            className="p-1.5 rounded-lg bg-slate-800 text-slate-600 cursor-not-allowed opacity-50"
+                            title="আপনার নিজের একাউন্ট ডিলেট করা সম্ভব নয়"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => handleOpenDelete(m)}
+                            className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-400 border border-rose-500/30 transition-colors"
+                            title="ম্যানেজার ডিলেট করুন (Delete Manager)"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Referral Link Box */}
+                <div className="p-3 bg-slate-950 rounded-xl border border-slate-800 text-xs">
+                  <span className="text-[10px] text-slate-500 uppercase font-bold block mb-1">
+                    রিক্রুটমেন্ট রেফারেল URL (Recruitment Referral Link)
+                  </span>
+                  <div className="flex items-center space-x-2">
+                    <input
+                      type="text"
+                      readOnly
+                      value={m.referralUrl}
+                      className="flex-1 bg-transparent border-none text-indigo-300 font-mono text-xs focus:outline-none"
+                    />
+                    <button
+                      onClick={() => handleCopyLink(m.id, m.referralUrl)}
+                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-750 text-slate-300 transition-colors shrink-0"
+                      title="Copy Link"
+                    >
+                      {copiedId === m.id ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Contact and Chat Row */}
+                <div className="flex items-center justify-between text-xs pt-1 flex-wrap gap-2">
+                  <div className="flex items-center space-x-2 flex-wrap gap-y-1">
+                    {m.telegram && (
+                      <a
+                        href={`https://t.me/${m.telegram.replace('@', '')}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 border border-sky-500/30 flex items-center space-x-1"
+                      >
+                        <Send className="w-3 h-3" />
+                        <span>{m.telegram}</span>
+                      </a>
+                    )}
+                    {m.whatsapp && (
+                      <a
+                        href={`https://wa.me/${m.whatsapp.replace(/[^0-9]/g, '')}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center space-x-1"
+                      >
+                        <MessageCircle className="w-3 h-3" />
+                        <span>WhatsApp</span>
+                      </a>
+                    )}
+                    {m.phone && (
+                      <span className="px-2 py-1 rounded-lg bg-slate-800 text-slate-400 flex items-center space-x-1 text-[11px]">
+                        <Phone className="w-3 h-3" />
+                        <span>{m.phone}</span>
+                      </span>
+                    )}
+                  </div>
+
+                  {onStartChatWithUser && (
+                    <button
+                      onClick={() => onStartChatWithUser(m.userId)}
+                      className="px-3 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold"
+                    >
+                      ম্যানেজারের সাথে চ্যাট
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* ===================== EDIT MANAGER MODAL ===================== */}
+      {editManager && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-xl w-full p-6 shadow-2xl animate-in zoom-in-95 my-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+              <div className="flex items-center space-x-2">
+                <div className="p-2 rounded-xl bg-purple-500/20 text-purple-400">
+                  <Edit2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-white">
+                    ম্যানেজার এডিট করুন (Edit Manager: {editManager.name})
+                  </h3>
+                  <p className="text-xs text-slate-400">Manager ID: {editManager.id}</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setEditManager(null)}
+                className="p-1.5 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEdit} className="mt-4 space-y-3.5 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                    পুরো নাম (Full Name) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editFormData.name}
+                    onChange={(e) => setEditFormData({ ...editFormData, name: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                    ইমেইল (Email) *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={editFormData.email}
+                    onChange={(e) => setEditFormData({ ...editFormData, email: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                    স্ট্যাটাস (Status)
+                  </label>
+                  <select
+                    value={editFormData.status}
+                    onChange={(e) =>
+                      setEditFormData({ ...editFormData, status: e.target.value as UserStatus })
+                    }
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none"
+                  >
+                    <option value="active">অ্যাক্টিভ (Active)</option>
+                    <option value="pending">পেন্ডিং (Pending)</option>
+                    <option value="suspended">সাসপেন্ড (Suspended)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                    রেফারেল কোড (Referral Code) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editFormData.referralCode}
+                    onChange={(e) =>
+                      setEditFormData({ ...editFormData, referralCode: e.target.value.toUpperCase() })
+                    }
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-indigo-300 font-mono font-bold focus:border-purple-500 focus:outline-none uppercase"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                    টেলিগ্রাম (Telegram)
+                  </label>
+                  <input
+                    type="text"
+                    value={editFormData.telegram}
+                    onChange={(e) =>
+                      setEditFormData({ ...editFormData, telegram: e.target.value })
+                    }
+                    placeholder="@username"
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                    হোয়াটসঅ্যাপ (WhatsApp)
+                  </label>
+                  <input
+                    type="text"
+                    value={editFormData.whatsapp}
+                    onChange={(e) =>
+                      setEditFormData({ ...editFormData, whatsapp: e.target.value })
+                    }
+                    placeholder="+8801700000000"
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                    ফোন নম্বর (Phone)
+                  </label>
+                  <input
+                    type="text"
+                    value={editFormData.phone}
+                    onChange={(e) => setEditFormData({ ...editFormData, phone: e.target.value })}
+                    placeholder="+880 1712-345678"
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                    দেশ (Country)
+                  </label>
+                  <input
+                    type="text"
+                    value={editFormData.country}
+                    onChange={(e) => setEditFormData({ ...editFormData, country: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                    ছবি URL (Photo Avatar)
+                  </label>
+                  <input
+                    type="text"
+                    value={editFormData.photo}
+                    onChange={(e) => setEditFormData({ ...editFormData, photo: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none font-mono text-[11px]"
+                  />
+                </div>
+              </div>
+
+              {/* Address Fields */}
+              <div className="space-y-3 p-3 bg-slate-950/60 rounded-xl border border-slate-800">
+                <span className="text-[11px] font-bold text-purple-300 uppercase block">
+                  ঠিকানা ও লোকেশন তথ্য (Full Address Details)
+                </span>
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                    বাসা / রোড / এরিয়া ঠিকানা (Street Address)
+                  </label>
+                  <input
+                    type="text"
+                    value={editFormData.address}
+                    onChange={(e) => setEditFormData({ ...editFormData, address: e.target.value })}
+                    placeholder="House #12, Road #4, Sector 7"
+                    className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                      শহর / জেলা (City)
+                    </label>
+                    <input
+                      type="text"
+                      value={editFormData.city}
+                      onChange={(e) => setEditFormData({ ...editFormData, city: e.target.value })}
+                      placeholder="Dhaka"
+                      className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                      বিভাগ / রাজ্য (State)
+                    </label>
+                    <input
+                      type="text"
+                      value={editFormData.state}
+                      onChange={(e) => setEditFormData({ ...editFormData, state: e.target.value })}
+                      placeholder="Dhaka Division"
+                      className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                      পোস্টাল কোড (Zip Code)
+                    </label>
+                    <input
+                      type="text"
+                      value={editFormData.zipCode}
+                      onChange={(e) => setEditFormData({ ...editFormData, zipCode: e.target.value })}
+                      placeholder="1230"
+                      className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                  পরিবর্তনের কারণ (Audit Reason)
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editFormData.auditReason}
+                  onChange={(e) => setEditFormData({ ...editFormData, auditReason: e.target.value })}
+                  placeholder="ম্যানেজার প্রোফাইল আপডেটের কারণ লিখুন..."
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setEditManager(null)}
+                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-medium"
+                >
+                  বাতিল (Cancel)
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl font-semibold shadow-lg shadow-purple-600/20"
+                >
+                  পরিবর্তন সেভ করুন (Save Changes)
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ===================== DELETE MANAGER CONFIRMATION MODAL ===================== */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-rose-500/40 rounded-2xl max-w-md w-full p-6 shadow-2xl animate-in zoom-in-95">
+            <div className="flex items-start space-x-3 mb-4">
+              <div className="p-2.5 rounded-xl bg-rose-500/20 text-rose-400 border border-rose-500/30 shrink-0">
+                <AlertTriangle className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-white">ম্যানেজার স্থায়ীভাবে ডিলেট নিশ্চিতকরণ</h3>
+                <p className="text-xs text-rose-300/80 mt-1">
+                  Permanent Manager Profile & Account Termination
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 bg-slate-950 rounded-xl border border-slate-800 text-xs space-y-1.5 mb-4">
+              <div className="flex justify-between">
+                <span className="text-slate-400">ম্যানেজারের নাম:</span>
+                <span className="font-semibold text-white">{deleteTarget.name}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">ইমেইল:</span>
+                <span className="font-mono text-slate-200">{deleteTarget.email}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">রেফারেল কোড:</span>
+                <span className="font-mono text-purple-300">{deleteTarget.referralCode}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">বরাদ্দকৃত পাবলিশার:</span>
+                <span className="font-bold text-amber-400">{deleteTarget.assignedPublisherCount} জন</span>
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-300 mb-3 leading-relaxed">
+              সতর্কতা: এই ম্যানেজারকে ডিলেট করলে তার অ্যাকাউন্টটি সম্পূর্ণভাবে মুছে ফেলা হবে এবং{' '}
+              <strong className="text-amber-400">
+                তার অধীনে থাকা সকল পাবলিশার স্বয়ংক্রিয়ভাবে ডিরেক্ট নেটওয়ার্ক (Direct Network)-এ রূপান্তরিত হবে।
+              </strong>
+            </p>
+
+            <form onSubmit={handleConfirmDelete} className="space-y-3 text-xs">
+              <div>
+                <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                  ডিলেট করার কারণ (Audit Log Reason) *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={deleteReason}
+                  onChange={(e) => setDeleteReason(e.target.value)}
+                  placeholder="যেমন: কর্মসংস্থান সমাপ্তি অথবা অ্যাকাউন্ট বাতিল"
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-rose-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end space-x-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(null)}
+                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-medium"
+                >
+                  বাতিল (Cancel)
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl font-semibold flex items-center space-x-1.5 shadow-lg shadow-rose-600/20"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>স্থায়ীভাবে ডিলেট করুন</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ===================== ADD NEW MANAGER MODAL ===================== */}
+      {isAddModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-slate-900 border border-slate-700/80 rounded-2xl max-w-lg w-full p-6 shadow-2xl animate-in zoom-in-95 my-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+              <div className="flex items-center space-x-2.5">
+                <div className="p-2 rounded-xl bg-purple-500/20 text-purple-400">
+                  <Plus className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-white">নতুন ম্যানেজার অ্যাকাউন্ট তৈরি করুন</h3>
+                  <p className="text-xs text-slate-400">Create New Affiliate Manager Account with Full Profile & Address</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAddModalOpen(false)}
+                className="p-1.5 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-white transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateManager} className="mt-4 space-y-4 text-xs">
+              {/* SECTION 1: Credentials */}
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-purple-400 block mb-2 flex items-center space-x-1.5">
+                  <Shield className="w-3.5 h-3.5" />
+                  <span>অ্যাকাউন্ট ও লগইন তথ্য (Credentials)</span>
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                      পুরো নাম (Full Name) *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={addFormData.name}
+                      onChange={(e) => setAddFormData({ ...addFormData, name: e.target.value })}
+                      placeholder="e.g. Tanvir Ahmed"
+                      className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                      ইমেইল (Email) *
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={addFormData.email}
+                      onChange={(e) => setAddFormData({ ...addFormData, email: e.target.value })}
+                      placeholder="e.g. tanvir@clickdealer.cpa"
+                      className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                      পাসওয়ার্ড (Password) *
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showAddPassword ? 'text' : 'password'}
+                        required
+                        value={addFormData.password}
+                        onChange={(e) => setAddFormData({ ...addFormData, password: e.target.value })}
+                        placeholder="••••••••"
+                        className="w-full pl-3 pr-10 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none font-mono text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowAddPassword(!showAddPassword)}
+                        className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-200 transition-colors"
+                      >
+                        {showAddPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                      স্ট্যাটাস (Status)
+                    </label>
+                    <select
+                      value={addFormData.status}
+                      onChange={(e) => setAddFormData({ ...addFormData, status: e.target.value as UserStatus })}
+                      className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none"
+                    >
+                      <option value="active">Active (সক্রিয়)</option>
+                      <option value="pending">Pending (অপেক্ষমান)</option>
+                      <option value="suspended">Suspended (স্থগিত)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              {/* SECTION 2: Contact Info */}
+              <div className="pt-2 border-t border-slate-800">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-400 block mb-2 flex items-center space-x-1.5">
+                  <Phone className="w-3.5 h-3.5" />
+                  <span>যোগাযোগের তথ্য (Contact Information)</span>
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                      ফোন নম্বর (Phone)
+                    </label>
+                    <input
+                      type="text"
+                      value={addFormData.phone}
+                      onChange={(e) => setAddFormData({ ...addFormData, phone: e.target.value })}
+                      placeholder="+880 1712-345678"
+                      className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                      দেশ (Country)
+                    </label>
+                    <input
+                      type="text"
+                      value={addFormData.country}
+                      onChange={(e) => setAddFormData({ ...addFormData, country: e.target.value })}
+                      placeholder="Bangladesh"
+                      className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                      টেলিগ্রাম (Telegram)
+                    </label>
+                    <input
+                      type="text"
+                      value={addFormData.telegram}
+                      onChange={(e) => setAddFormData({ ...addFormData, telegram: e.target.value })}
+                      placeholder="@tanvir_cpa"
+                      className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                      হোয়াটসঅ্যাপ (WhatsApp)
+                    </label>
+                    <input
+                      type="text"
+                      value={addFormData.whatsapp}
+                      onChange={(e) => setAddFormData({ ...addFormData, whatsapp: e.target.value })}
+                      placeholder="+8801700000000"
+                      className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* SECTION 3: Full Address Details */}
+              <div className="pt-2 border-t border-slate-800">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 block mb-2 flex items-center space-x-1.5">
+                  <MapPin className="w-3.5 h-3.5" />
+                  <span>ঠিকানা ও লোকেশন তথ্য (Full Address Details)</span>
+                </span>
+
+                <div className="mb-3">
+                  <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                    বাসা / রোড / এরিয়া ঠিকানা (Street Address)
+                  </label>
+                  <input
+                    type="text"
+                    value={addFormData.address}
+                    onChange={(e) => setAddFormData({ ...addFormData, address: e.target.value })}
+                    placeholder="e.g. House #14, Road #07, Sector #03, Uttara"
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                      শহর / জেলা (City)
+                    </label>
+                    <input
+                      type="text"
+                      value={addFormData.city}
+                      onChange={(e) => setAddFormData({ ...addFormData, city: e.target.value })}
+                      placeholder="e.g. Dhaka"
+                      className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                      বিভাগ / রাজ্য (State)
+                    </label>
+                    <input
+                      type="text"
+                      value={addFormData.state}
+                      onChange={(e) => setAddFormData({ ...addFormData, state: e.target.value })}
+                      placeholder="e.g. Dhaka Division"
+                      className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                      পোস্টাল কোড (Zip Code)
+                    </label>
+                    <input
+                      type="text"
+                      value={addFormData.zipCode}
+                      onChange={(e) => setAddFormData({ ...addFormData, zipCode: e.target.value })}
+                      placeholder="e.g. 1230"
+                      className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none font-mono"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end space-x-2.5 pt-4 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setIsAddModalOpen(false)}
+                  className="px-4 py-2 bg-slate-800 hover:bg-slate-750 text-slate-300 rounded-xl font-medium transition-colors cursor-pointer"
+                >
+                  বাতিল (Cancel)
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl font-semibold shadow-lg shadow-purple-600/25 transition-all cursor-pointer"
+                >
+                  ম্যানেজার তৈরি করুন (Create Manager)
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ===================== DELETE MANAGER CONFIRMATION MODAL ===================== */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-rose-500/40 rounded-2xl max-w-md w-full p-6 shadow-2xl animate-in zoom-in-95">
+            <div className="flex items-start justify-between pb-3 border-b border-slate-800">
+              <div className="flex items-center space-x-2.5 text-rose-400">
+                <div className="p-2 rounded-xl bg-rose-500/10 border border-rose-500/30">
+                  <Trash2 className="w-5 h-5 text-rose-400" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-white">ম্যানেজার স্থায়ীভাবে ডিলেট (Delete Manager)</h3>
+                  <span className="text-[10px] text-rose-300 font-mono">
+                    ID: #{deleteTarget.accountNumber || 100} • AFFILIATE MANAGER
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmDelete} className="mt-4 space-y-3.5 text-xs">
+              <div className="p-3 bg-slate-950 rounded-xl border border-slate-800 space-y-2">
+                <div className="flex items-center space-x-3">
+                  <img
+                    src={deleteTarget.photo || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100'}
+                    alt={deleteTarget.name}
+                    className="w-10 h-10 rounded-full object-cover border border-slate-700"
+                  />
+                  <div className="min-w-0">
+                    <p className="font-bold text-white text-xs truncate">{deleteTarget.name}</p>
+                    <p className="text-[11px] text-slate-400 font-mono truncate">{deleteTarget.email}</p>
+                    <div className="flex items-center space-x-2 text-[10px] text-purple-300 mt-0.5">
+                      <span>Ref Code: {deleteTarget.referralCode}</span>
+                      <span>•</span>
+                      <span>টিম মেম্বার: {deleteTarget.assignedPublisherCount || 0} পাবলিশার</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-[11px] text-rose-200 leading-relaxed">
+                ⚠️ <strong>সতর্কতা:</strong> এই ম্যানেজারের প্রোফাইল এবং লগইন অ্যাকাউন্ট প্ল্যাটফর্ম থেকে স্থায়ীভাবে মুছে ফেলা হবে। তার অধীনে থাকা পাবলিশাররা স্বয়ংক্রিয়ভাবে ডিরেক্ট নেটওয়ার্ক (Direct Network)-এ স্থানান্তরিত হবে।
+              </div>
+
+              <div>
+                <label className="text-[10px] font-semibold text-slate-400 block mb-1">
+                  ডিলেট করার কারণ (Audit / Compliance Reason)
+                </label>
+                <input
+                  type="text"
+                  value={deleteReason}
+                  onChange={(e) => setDeleteReason(e.target.value)}
+                  placeholder="e.g. Inactive / Management restructure / Terminated"
+                  required
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:outline-none focus:border-rose-500 text-xs"
+                />
+              </div>
+
+              <div className="flex justify-end space-x-2 pt-2 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(null)}
+                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-semibold transition-colors"
+                >
+                  বাতিল (Cancel)
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-bold shadow-lg shadow-rose-600/30 transition-colors flex items-center space-x-1"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>স্থায়ীভাবে ডিলেট করুন</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,28 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[[redirects]]
+  from = "/api/*"
+  to = "/server.ts"
+  status = 200
+
+[[redirects]]
+  from = "/go/*"
+  to = "/server.ts"
+  status = 200
+
+[[redirects]]
+  from = "/smartlink/*"
+  to = "/server.ts"
+  status = 200
+
+[[redirects]]
+  from = "/click"
+  to = "/server.ts"
+  status = 200
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

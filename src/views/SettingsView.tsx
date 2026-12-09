@@ -1,0 +1,1175 @@
+import React, { useState, useRef } from 'react';
+import {
+  Settings,
+  Shield,
+  Save,
+  Check,
+  RotateCcw,
+  Cloud,
+  CheckCircle2,
+  User as UserIcon,
+  Camera,
+  Upload,
+  MapPin,
+  Phone,
+  Mail,
+  Send,
+  MessageCircle,
+  Globe,
+  Briefcase,
+  DollarSign,
+  Link2,
+  Copy,
+  Sparkles,
+  Building,
+  AlertCircle,
+  Image as ImageIcon,
+  Trash2,
+  Tag,
+  Plus,
+  Clock,
+} from 'lucide-react';
+import { User, PlatformSettings, ManagerProfile } from '../types';
+import {
+  getPlatformSettings,
+  updatePlatformSettings,
+  resetStoreToDefaults,
+  updateUserAccountProfile,
+  getAllManagers,
+  getCurrentUser,
+  resetDatabase,
+  sanitizeExternalUrl,
+  getVerticalCategories,
+  addVerticalCategory,
+  deleteVerticalCategory,
+  resetVerticalCategories,
+  subscribeToStore,
+  performDailyZeroReset,
+  getAsiaDhakaCurrentDateString,
+  syncConfigToServer,
+  getConversionTypes,
+  addConversionType,
+  deleteConversionType,
+  resetConversionTypes,
+} from '../lib/storage';
+
+interface SettingsViewProps {
+  currentUser: User;
+}
+
+const PRESET_AVATARS = [
+  { label: 'Executive Male 1', url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80' },
+  { label: 'Executive Male 2', url: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80' },
+  { label: 'Executive Male 3', url: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=200&auto=format&fit=crop&q=80' },
+  { label: 'Media Buyer 1', url: 'https://images.unsplash.com/photo-1492562080023-ab3db95bfbce?w=200&auto=format&fit=crop&q=80' },
+  { label: 'Media Buyer 2', url: 'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?w=200&auto=format&fit=crop&q=80' },
+  { label: 'Corporate Female', url: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=200&auto=format&fit=crop&q=80' },
+];
+
+export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser: initialUser }) => {
+  const [currentUser, setCurrentUser] = useState<User>(() => getCurrentUser() || initialUser);
+  const [settings, setSettings] = useState<PlatformSettings>(getPlatformSettings());
+  const [activeTab, setActiveTab] = useState<'profile' | 'platform' | 'firebase'>('profile');
+  const [savedNotice, setSavedNotice] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [brandLogoError, setBrandLogoError] = useState('');
+  const [verticalCategories, setVerticalCategories] = useState<string[]>(() => getVerticalCategories());
+  const [newVerticalInput, setNewVerticalInput] = useState('');
+  const [verticalNotice, setVerticalNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [conversionTypes, setConversionTypes] = useState<string[]>(() => getConversionTypes());
+  const [newConvTypeInput, setNewConvTypeInput] = useState('');
+  const [convTypeNotice, setConvTypeNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const brandLogoFileRef = useRef<HTMLInputElement>(null);
+
+  React.useEffect(() => {
+    const unsub = subscribeToStore(() => {
+      setVerticalCategories(getVerticalCategories());
+      setConversionTypes(getConversionTypes());
+    });
+    return () => unsub();
+  }, []);
+
+  const isSuperAdmin = currentUser.role === 'super_admin';
+  const isManager = currentUser.role === 'manager';
+  const isPublisher = currentUser.role === 'publisher';
+
+  // Find manager profile if manager
+  const managerProfile = isManager
+    ? getAllManagers().find((m) => m.userId === currentUser.id) || getAllManagers()[0]
+    : undefined;
+
+  // Profile Form State initialized from currentUser
+  const [name, setName] = useState(currentUser.name || '');
+  const [email, setEmail] = useState(currentUser.email || '');
+  const [avatar, setAvatar] = useState(currentUser.avatar || '');
+  const [phone, setPhone] = useState(currentUser.phone || '');
+  const [whatsapp, setWhatsapp] = useState(currentUser.whatsapp || '');
+  const [telegram, setTelegram] = useState(currentUser.telegram || '');
+  
+  // Address Fields ("সকল ঠিকানা")
+  const [address, setAddress] = useState(currentUser.address || '');
+  const [city, setCity] = useState(currentUser.city || '');
+  const [state, setState] = useState(currentUser.state || '');
+  const [zipCode, setZipCode] = useState(currentUser.zipCode || '');
+  const [country, setCountry] = useState(currentUser.country || 'Bangladesh');
+
+  // Additional Fields
+  const [bio, setBio] = useState(currentUser.bio || '');
+  const [website, setWebsite] = useState(currentUser.website || '');
+  const [trafficSource, setTrafficSource] = useState(currentUser.trafficSource || '');
+
+  // Handle Photo File Upload
+  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      if (file.size > 2 * 1024 * 1024) {
+        alert('Please choose an image under 2MB.');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        if (typeof reader.result === 'string') {
+          setAvatar(reader.result);
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  // Save Profile Changes
+  const handleSaveProfile = (e: React.FormEvent) => {
+    e.preventDefault();
+    const updated = updateUserAccountProfile(currentUser.id, {
+      name,
+      email,
+      avatar,
+      phone,
+      whatsapp,
+      telegram,
+      address,
+      city,
+      state,
+      zipCode,
+      country,
+      bio,
+      website: website.trim() ? sanitizeExternalUrl(website) : '',
+      trafficSource,
+    });
+
+    setCurrentUser(updated);
+    setSettings(getPlatformSettings());
+    setSavedNotice(true);
+    setTimeout(() => setSavedNotice(false), 3000);
+  };
+
+  // Handle Brand Logo File Upload
+  const handleBrandLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setBrandLogoError('ছবির সাইজ ২ মেগাবাইটের কম হতে হবে (Max 2MB)।');
+      return;
+    }
+    setBrandLogoError('');
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      if (typeof reader.result === 'string') {
+        setSettings((prev) => ({ ...prev, brandLogo: reader.result as string }));
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  // Super Admin: Save General Platform Settings
+  const handleSavePlatform = (e: React.FormEvent) => {
+    e.preventDefault();
+    updatePlatformSettings(settings, currentUser);
+    void syncConfigToServer();
+    setSavedNotice(true);
+    setTimeout(() => setSavedNotice(false), 3000);
+  };
+
+  const handleAddVerticalSetting = () => {
+    const res = addVerticalCategory(newVerticalInput, currentUser);
+    setVerticalNotice({ type: res.success ? 'success' : 'error', text: res.message });
+    if (res.success) {
+      setNewVerticalInput('');
+      setVerticalCategories(res.categories);
+      setSettings(getPlatformSettings());
+    }
+    setTimeout(() => setVerticalNotice(null), 3500);
+  };
+
+  const handleDeleteVerticalSetting = (cat: string) => {
+    const res = deleteVerticalCategory(cat, currentUser);
+    setVerticalNotice({ type: res.success ? 'success' : 'error', text: res.message });
+    if (res.success) {
+      setVerticalCategories(res.categories);
+      setSettings(getPlatformSettings());
+    }
+    setTimeout(() => setVerticalNotice(null), 3500);
+  };
+
+  const handleResetVerticalsSetting = () => {
+    const defaults = resetVerticalCategories(currentUser);
+    setVerticalCategories(defaults);
+    setSettings(getPlatformSettings());
+    setVerticalNotice({ type: 'success', text: 'ডিফল্ট Verticals & Categories ফিরিয়ে আনা হয়েছে।' });
+    setTimeout(() => setVerticalNotice(null), 3500);
+  };
+
+  const handleAddConvTypeSetting = () => {
+    const res = addConversionType(newConvTypeInput, currentUser);
+    setConvTypeNotice({ type: res.success ? 'success' : 'error', text: res.message });
+    if (res.success) {
+      setNewConvTypeInput('');
+      setConversionTypes(res.types);
+      setSettings(getPlatformSettings());
+    }
+    setTimeout(() => setConvTypeNotice(null), 3500);
+  };
+
+  const handleDeleteConvTypeSetting = (type: string) => {
+    const res = deleteConversionType(type, currentUser);
+    setConvTypeNotice({ type: res.success ? 'success' : 'error', text: res.message });
+    if (res.success) {
+      setConversionTypes(res.types);
+      setSettings(getPlatformSettings());
+    }
+    setTimeout(() => setConvTypeNotice(null), 3500);
+  };
+
+  const handleResetConvTypesSetting = () => {
+    const defaults = resetConversionTypes(currentUser);
+    setConversionTypes(defaults);
+    setSettings(getPlatformSettings());
+    setConvTypeNotice({ type: 'success', text: 'ডিফল্ট Conversion Types ফিরিয়ে আনা হয়েছে।' });
+    setTimeout(() => setConvTypeNotice(null), 3500);
+  };
+
+  const handleResetDefaults = () => {
+    if (confirm('Reset demo data back to clean factory defaults?')) {
+      resetStoreToDefaults();
+      window.location.reload();
+    }
+  };
+
+  const handleCopyManagerLink = () => {
+    if (managerProfile?.referralUrl) {
+      navigator.clipboard.writeText(managerProfile.referralUrl);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2000);
+    }
+  };
+
+  return (
+    <div className="space-y-6 animate-in fade-in duration-300">
+      {/* Header Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-white tracking-wide flex items-center space-x-2">
+            <UserIcon className="w-5 h-5 text-indigo-400" />
+            <span>
+              {isSuperAdmin
+                ? 'Admin Profile & System Settings'
+                : isManager
+                ? 'Affiliate Manager Account Profile'
+                : 'Publisher Account Profile'}
+            </span>
+          </h2>
+          <p className="text-xs text-slate-400 mt-0.5">
+            {isSuperAdmin
+              ? 'Update your official network admin photo, headquarters address, support details, and network policies.'
+              : isManager
+              ? 'Update your manager photo, personal and office address, WhatsApp and Telegram support channels.'
+              : 'Update your publisher profile photo, complete physical address, payment contact, and traffic sources.'}
+          </p>
+        </div>
+
+        {isSuperAdmin && (
+          <button
+            onClick={() => {
+              if (confirm('Are you sure you want to completely wipe all data? This will reset the platform.')) {
+                resetDatabase();
+              }
+            }}
+            className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white border border-rose-700 text-xs font-semibold flex items-center space-x-1.5 transition-colors self-start sm:self-auto"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Reset Database (Fresh)</span>
+          </button>
+        )}
+        {isSuperAdmin && (
+          <button
+            onClick={handleResetDefaults}
+            className="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-750 text-slate-300 border border-slate-700 text-xs font-semibold flex items-center space-x-1.5 transition-colors self-start sm:self-auto"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Reset Demo Store</span>
+          </button>
+        )}
+      </div>
+
+      {savedNotice && (
+        <div className="p-3.5 rounded-xl bg-emerald-950/80 border border-emerald-500/50 text-xs text-emerald-200 flex items-center space-x-2 shadow-lg shadow-emerald-950/40">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>Profile and address details saved and updated successfully across the network!</span>
+        </div>
+      )}
+
+      {/* Tabs */}
+      <div className="flex items-center space-x-2 border-b border-slate-800 pb-2">
+        <button
+          onClick={() => setActiveTab('profile')}
+          className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center space-x-1.5 transition-colors ${
+            activeTab === 'profile'
+              ? 'bg-indigo-600 text-white shadow-md'
+              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+          }`}
+        >
+          <UserIcon className="w-3.5 h-3.5" />
+          <span>
+            {isSuperAdmin ? 'Admin Account & Address' : isManager ? 'Manager Profile & Address' : 'My Account & Address'}
+          </span>
+        </button>
+
+        {isSuperAdmin && (
+          <>
+            <button
+              onClick={() => setActiveTab('platform')}
+              className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center space-x-1.5 transition-colors ${
+                activeTab === 'platform'
+                  ? 'bg-indigo-600 text-white shadow-md'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+              }`}
+            >
+              <Settings className="w-3.5 h-3.5" />
+              <span>Platform Policies & Rates</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('firebase')}
+              className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center space-x-1.5 transition-colors ${
+                activeTab === 'firebase'
+                  ? 'bg-indigo-600 text-white shadow-md'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+              }`}
+            >
+              <Cloud className="w-3.5 h-3.5" />
+              <span>Firebase Cloud Architecture</span>
+            </button>
+          </>
+        )}
+      </div>
+
+      {/* TAB 1: Profile & Complete Address Editor (For Everyone: Admin, Manager, Publisher) */}
+      {activeTab === 'profile' && (
+        <form onSubmit={handleSaveProfile} className="space-y-6">
+          {/* Role Status Badge Banner */}
+          <div className="p-4 rounded-2xl bg-gradient-to-r from-slate-900 via-indigo-950/40 to-slate-900 border border-slate-800 shadow-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div className="flex items-center space-x-3">
+              <div className="w-10 h-10 rounded-xl bg-indigo-500/20 border border-indigo-500/40 flex items-center justify-center text-indigo-300">
+                {isSuperAdmin ? (
+                  <Shield className="w-5 h-5 text-rose-400" />
+                ) : isManager ? (
+                  <Briefcase className="w-5 h-5 text-purple-400" />
+                ) : (
+                  <Sparkles className="w-5 h-5 text-emerald-400" />
+                )}
+              </div>
+              <div>
+                <div className="flex items-center space-x-2">
+                  <h3 className="text-sm font-bold text-white tracking-wide">{currentUser.name}</h3>
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase border ${
+                      isSuperAdmin
+                        ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                        : isManager
+                        ? 'bg-purple-500/15 text-purple-300 border-purple-500/30'
+                        : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                    }`}
+                  >
+                    {isSuperAdmin ? 'Network ☄Admin' : isManager ? 'Affiliate Manager' : 'Active Publisher'}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  User ID: <span className="font-mono text-slate-300">{currentUser.id}</span> • Email: {currentUser.email}
+                </p>
+              </div>
+            </div>
+
+            {/* Quick Metrics / Referral for Role */}
+            {isManager && managerProfile && (
+              <div className="flex items-center space-x-2">
+                <input
+                  type="text"
+                  readOnly
+                  value={managerProfile.referralUrl}
+                  className="px-2.5 py-1 bg-slate-950 border border-slate-800 rounded-lg text-xs font-mono text-purple-300 max-w-[200px] truncate"
+                />
+                <button
+                  type="button"
+                  onClick={handleCopyManagerLink}
+                  className="px-2.5 py-1 bg-purple-600 hover:bg-purple-500 text-white rounded-lg text-xs font-semibold flex items-center space-x-1"
+                >
+                  {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedLink ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+            )}
+
+            {isPublisher && (
+              <div className="flex items-center space-x-3 text-xs bg-slate-950/70 px-3 py-1.5 rounded-xl border border-slate-800">
+                <div>
+                  <span className="text-[10px] text-slate-400 block">Available Balance</span>
+                  <span className="font-mono font-bold text-emerald-400">
+                    ${currentUser.balance.available.toFixed(2)}
+                  </span>
+                </div>
+                <div className="border-l border-slate-800 pl-3">
+                  <span className="text-[10px] text-slate-400 block">Status</span>
+                  <span className="capitalize font-semibold text-white">{currentUser.status}</span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* SECTION 1: PHOTO & AVATAR MANAGEMENT (ফটো যুক্ত ও পরিবর্তন) */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
+            <div className="flex items-center space-x-2 pb-3 border-b border-slate-800">
+              <Camera className="w-4 h-4 text-indigo-400" />
+              <h3 className="text-xs font-bold text-white uppercase tracking-wider">
+                Account Profile Photo (প্রোফাইল ছবি / ফটো)
+              </h3>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5">
+              {/* Photo Live Preview */}
+              <div className="relative group shrink-0">
+                <img
+                  src={avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80'}
+                  alt={name}
+                  className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl object-cover border-2 border-indigo-500/50 shadow-xl shadow-indigo-950/50 group-hover:border-indigo-400 transition-all"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="absolute inset-0 bg-slate-950/60 rounded-2xl opacity-0 group-hover:opacity-100 flex flex-col items-center justify-center text-white text-[11px] font-semibold transition-opacity"
+                  title="Upload New Photo"
+                >
+                  <Upload className="w-5 h-5 mb-1 text-indigo-300" />
+                  <span>Change Photo</span>
+                </button>
+              </div>
+
+              {/* Upload & Photo URL controls */}
+              <div className="flex-1 w-full space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    onChange={handlePhotoUpload}
+                    accept="image/*"
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold flex items-center space-x-1.5 transition-colors shadow-md shadow-indigo-600/25"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Upload Image from Computer / Phone</span>
+                  </button>
+                  <span className="text-[11px] text-slate-400">JPG, PNG, WebP (Max 2MB)</span>
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-semibold text-slate-400">Or Paste Direct Photo URL</label>
+                  <input
+                    type="text"
+                    value={avatar}
+                    onChange={(e) => setAvatar(e.target.value)}
+                    placeholder="https://..."
+                    className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-slate-200 font-mono"
+                  />
+                </div>
+
+                {/* Quick Preset Avatars */}
+                <div>
+                  <span className="text-[10px] font-semibold text-slate-400 block mb-1.5">
+                    Or Pick from Professional Preset Avatars:
+                  </span>
+                  <div className="flex items-center space-x-2 overflow-x-auto pb-1">
+                    {PRESET_AVATARS.map((p, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setAvatar(p.url)}
+                        className={`relative rounded-xl overflow-hidden border-2 transition-all shrink-0 ${
+                          avatar === p.url ? 'border-indigo-500 ring-2 ring-indigo-500/40' : 'border-slate-800 hover:border-slate-600'
+                        }`}
+                        title={p.label}
+                      >
+                        <img src={p.url} alt={p.label} className="w-9 h-9 object-cover" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* SECTION 2: PERSONAL & CONTACT INFORMATION */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
+            <div className="flex items-center space-x-2 pb-3 border-b border-slate-800">
+              <Mail className="w-4 h-4 text-purple-400" />
+              <h3 className="text-xs font-bold text-white uppercase tracking-wider">
+                Personal & Direct Contact Information (যোগাযোগের তথ্য)
+              </h3>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+              <div>
+                <label className="text-[10px] font-semibold text-slate-400">Full Name (পূর্ণ নাম) *</label>
+                <input
+                  type="text"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200"
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] font-semibold text-slate-400">Account Email (ইমেইল) *</label>
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] font-semibold text-slate-400">Mobile / Phone (ফোন নম্বর)</label>
+                <div className="relative mt-1">
+                  <Phone className="w-3.5 h-3.5 absolute left-3 top-3 text-slate-500" />
+                  <input
+                    type="text"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="+880 1711-xxxxxx"
+                    className="w-full pl-9 pr-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[10px] font-semibold text-slate-400">WhatsApp (হোয়াটসঅ্যাপ)</label>
+                <div className="relative mt-1">
+                  <MessageCircle className="w-3.5 h-3.5 absolute left-3 top-3 text-emerald-400" />
+                  <input
+                    type="text"
+                    value={whatsapp}
+                    onChange={(e) => setWhatsapp(e.target.value)}
+                    placeholder="+880 1711-xxxxxx"
+                    className="w-full pl-9 pr-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[10px] font-semibold text-slate-400">Telegram Username (টেলিগ্রাম)</label>
+                <div className="relative mt-1">
+                  <Send className="w-3.5 h-3.5 absolute left-3 top-3 text-sky-400" />
+                  <input
+                    type="text"
+                    value={telegram}
+                    onChange={(e) => setTelegram(e.target.value)}
+                    placeholder="@username"
+                    className="w-full pl-9 pr-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[10px] font-semibold text-slate-400">Country of Residence (দেশ) *</label>
+                <input
+                  type="text"
+                  required
+                  value={country}
+                  onChange={(e) => setCountry(e.target.value)}
+                  placeholder="e.g. Bangladesh"
+                  className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* SECTION 3: COMPLETE PHYSICAL ADDRESS (সকল ঠিকানা) */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
+            <div className="flex items-center space-x-2 pb-3 border-b border-slate-800">
+              <MapPin className="w-4 h-4 text-rose-400" />
+              <h3 className="text-xs font-bold text-white uppercase tracking-wider">
+                Complete Address Details (সম্পূর্ণ ঠিকানা)
+              </h3>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+              <div className="sm:col-span-2 lg:col-span-3">
+                <label className="text-[10px] font-semibold text-slate-400">
+                  Street Address / House & Road (বাসা / রোড / গ্রাম / মহল্লা / এলাকা) *
+                </label>
+                <input
+                  type="text"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  placeholder="e.g. House #14, Road #27, Sector 3 / গুলশান-২, রোড ৪৫, টাওয়ার ৯"
+                  className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200"
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] font-semibold text-slate-400">City / District (শহর / জেলা) *</label>
+                <input
+                  type="text"
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  placeholder="e.g. Dhaka / Chittagong / Sylhet"
+                  className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200"
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] font-semibold text-slate-400">State / Division (বিভাগ / স্টেট)</label>
+                <input
+                  type="text"
+                  value={state}
+                  onChange={(e) => setState(e.target.value)}
+                  placeholder="e.g. Dhaka Division"
+                  className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200"
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] font-semibold text-slate-400">Postal / Zip Code (পোস্টাল / জিপ কোড)</label>
+                <input
+                  type="text"
+                  value={zipCode}
+                  onChange={(e) => setZipCode(e.target.value)}
+                  placeholder="e.g. 1212"
+                  className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 font-mono"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* SECTION 4: ROLE SPECIFIC DETAILS (Website, Traffic, Bio, Notes) */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
+            <div className="flex items-center space-x-2 pb-3 border-b border-slate-800">
+              <Globe className="w-4 h-4 text-emerald-400" />
+              <h3 className="text-xs font-bold text-white uppercase tracking-wider">
+                {isPublisher
+                  ? 'Traffic Sources & Marketing Channels'
+                  : isManager
+                  ? 'Manager Specialization & Support Bio'
+                  : 'Administrator Bio & System Notes'}
+              </h3>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              {isPublisher && (
+                <>
+                  <div>
+                    <label className="text-[10px] font-semibold text-slate-400">Website / Primary Landing Page</label>
+                    <input
+                      type="text"
+                      value={website}
+                      onChange={(e) => setWebsite(e.target.value)}
+                      placeholder="https://..."
+                      className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 font-mono"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-[10px] font-semibold text-slate-400">Primary Traffic Sources</label>
+                    <input
+                      type="text"
+                      value={trafficSource}
+                      onChange={(e) => setTrafficSource(e.target.value)}
+                      placeholder="e.g. Facebook Ads, Native Ads, TikTok, Google Search"
+                      className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200"
+                    />
+                  </div>
+                </>
+              )}
+
+              <div className="sm:col-span-2">
+                <label className="text-[10px] font-semibold text-slate-400">About / Bio / Profile Note</label>
+                <textarea
+                  rows={2}
+                  value={bio}
+                  onChange={(e) => setBio(e.target.value)}
+                  placeholder="A short description of your experience, promotional channels, or support notes..."
+                  className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Save Button */}
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold flex items-center space-x-2 transition-all shadow-lg shadow-indigo-600/30 hover:scale-102"
+            >
+              <Save className="w-4 h-4" />
+              <span>Save Profile & Address (সংরক্ষণ করুন)</span>
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* TAB 2: Super Admin Platform Policies */}
+      {activeTab === 'platform' && isSuperAdmin && (
+        <form onSubmit={handleSavePlatform} className="space-y-6">
+          {/* Brand Logo & Platform Name Card */}
+          <div className="bg-slate-900/90 border border-indigo-500/30 rounded-2xl p-5 shadow-xl space-y-4">
+            <div className="flex items-center space-x-2 pb-3 border-b border-slate-800">
+              <ImageIcon className="w-4 h-4 text-indigo-400" />
+              <h3 className="text-xs font-bold text-white uppercase tracking-wider">
+                Brand Logo &amp; Platform Name (নামের পাশে লোগো যুক্ত করুন)
+              </h3>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5">
+              {/* Live Brand Header Preview */}
+              <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 flex items-center space-x-3 shrink-0 min-w-[220px]">
+                <div className="w-11 h-11 rounded-xl bg-gradient-to-tr from-indigo-600 via-purple-600 to-pink-500 p-[1.5px] shrink-0">
+                  <div className="w-full h-full bg-[#0b0f19] rounded-[10px] flex items-center justify-center overflow-hidden">
+                    {settings.brandLogo ? (
+                      <img src={settings.brandLogo} alt="Brand Logo" className="w-full h-full object-cover" />
+                    ) : (
+                      <span className="text-2xl leading-none">☄</span>
+                    )}
+                  </div>
+                </div>
+                <div className="min-w-0">
+                  <span className="text-sm font-extrabold tracking-wider bg-gradient-to-r from-white via-indigo-200 to-purple-300 bg-clip-text text-transparent block truncate">
+                    {settings.brandName || 'CLICK☄DEALER'}
+                  </span>
+                  <span className="text-[9px] text-slate-400 block truncate">
+                    {settings.brandTagline || 'PERFORMANCE AFFILIATE NETWORK'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Upload & Inputs */}
+              <div className="flex-1 w-full space-y-3 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="file"
+                    ref={brandLogoFileRef}
+                    onChange={handleBrandLogoUpload}
+                    accept="image/*"
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => brandLogoFileRef.current?.click()}
+                    className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold flex items-center space-x-1.5 transition-colors shadow-md shadow-indigo-600/25"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>লোগো আপলোড করুন (Upload Logo)</span>
+                  </button>
+                  {settings.brandLogo && (
+                    <button
+                      type="button"
+                      onClick={() => setSettings({ ...settings, brandLogo: '' })}
+                      className="px-3 py-2 bg-rose-950/70 hover:bg-rose-900 text-rose-300 border border-rose-500/30 rounded-xl text-xs font-semibold flex items-center space-x-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Remove Logo</span>
+                    </button>
+                  )}
+                  <span className="text-[11px] text-slate-400">PNG, JPG, WebP, SVG (Max 2MB)</span>
+                </div>
+
+                {brandLogoError && (
+                  <p className="text-[11px] text-rose-400 font-medium">{brandLogoError}</p>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-[10px] font-semibold text-slate-400">Logo Image URL (অথবা লিংক)</label>
+                    <input
+                      type="text"
+                      value={settings.brandLogo || ''}
+                      onChange={(e) => setSettings({ ...settings, brandLogo: e.target.value })}
+                      placeholder="https://.../logo.png"
+                      className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-slate-200 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-semibold text-slate-400">Brand Name (নাম)</label>
+                    <input
+                      type="text"
+                      value={settings.brandName ?? 'CLICK☄DEALER'}
+                      onChange={(e) => setSettings({ ...settings, brandName: e.target.value })}
+                      placeholder="CLICK☄DEALER"
+                      className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-slate-200 font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-semibold text-slate-400">Tagline (নিচের ছোট লেখা)</label>
+                    <input
+                      type="text"
+                      value={settings.brandTagline ?? 'PERFORMANCE AFFILIATE NETWORK'}
+                      onChange={(e) => setSettings({ ...settings, brandTagline: e.target.value })}
+                      placeholder="PERFORMANCE AFFILIATE NETWORK"
+                      className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-slate-200"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
+            <h3 className="text-xs font-bold text-white uppercase tracking-wider pb-3 border-b border-slate-800">
+              Network Financial Policies & Exchange Rates
+            </h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div>
+                <label className="text-[10px] font-semibold text-emerald-400">Admin Withdrawal Commission (%)</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  max="50"
+                  value={settings.adminCommissionRatePercent ?? 5}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      adminCommissionRatePercent: parseFloat(e.target.value) || 0,
+                    })
+                  }
+                  className="w-full mt-1 px-3 py-2 bg-slate-950 border border-emerald-500/50 rounded-xl text-emerald-400 font-mono font-bold"
+                />
+                <span className="text-[10px] text-slate-500 mt-1 block">
+                  Deducted from each user &amp; manager withdrawal
+                </span>
+              </div>
+
+              <div>
+                <label className="text-[10px] font-semibold text-slate-400">Min. Withdrawal ($ USD)</label>
+                <input
+                  type="number"
+                  value={settings.minWithdrawalUSD}
+                  onChange={(e) =>
+                    setSettings({ ...settings, minWithdrawalUSD: parseFloat(e.target.value) || 50 })
+                  }
+                  className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 font-mono font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] font-semibold text-slate-400">BDT Exchange Rate (per $1 USD)</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  value={settings.bdtExchangeRate}
+                  onChange={(e) =>
+                    setSettings({ ...settings, bdtExchangeRate: parseFloat(e.target.value) || 122.5 })
+                  }
+                  className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 font-mono font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] font-semibold text-slate-400">Publisher Registration Mode</label>
+                <select
+                  value={settings.registrationMode}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      registrationMode: e.target.value as 'manual_approval' | 'auto_approval',
+                    })
+                  }
+                  className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200"
+                >
+                  <option value="manual_approval">Manual Compliance Approval (Recommended)</option>
+                  <option value="auto_approval">Instant Automatic Activation</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="text-[10px] font-semibold text-slate-400">System Announcement Notice Banner</label>
+              <input
+                type="text"
+                value={settings.systemNotice}
+                onChange={(e) => setSettings({ ...settings, systemNotice: e.target.value })}
+                className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200"
+              />
+            </div>
+
+            {/* Automatic 12:00 AM Daily Zero Reset Policy */}
+            <div className="p-4 rounded-xl bg-slate-950/90 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center space-x-2">
+                  <Clock className="w-4 h-4 text-amber-400" />
+                  <span className="text-xs font-bold text-amber-200">
+                    Automatic 12:00 AM Daily Zero Reset (রাত ১২টার পর সব 0 হয়ে যাওয়ার অটো সিস্টেম)
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  প্রতিদিন রাত ১২:০০ টার (Asia/Dhaka) পর সব একাউন্টের ক্লিক, কনভার্শোন, এবং ব্যালেন্স স্বয়ংক্রিয়ভাবে 0 হয়ে নতুন দিনের কাজ শুরু হবে। শেষ রিসেট তারিখ:{' '}
+                  <span className="text-indigo-300 font-mono font-semibold">
+                    {settings.lastDailyResetAsiaDhaka}
+                  </span>
+                </p>
+              </div>
+              <div className="flex items-center space-x-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextVal = settings.autoDailyMidnightReset === false;
+                    const updated = { ...settings, autoDailyMidnightReset: nextVal };
+                    setSettings(updated);
+                    updatePlatformSettings({ autoDailyMidnightReset: nextVal }, currentUser);
+                    void syncConfigToServer();
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+                    settings.autoDailyMidnightReset !== false
+                      ? 'bg-emerald-600/20 border-emerald-500/50 text-emerald-300'
+                      : 'bg-slate-800 border-slate-700 text-slate-400'
+                  }`}
+                >
+                  {settings.autoDailyMidnightReset !== false ? '✓ Active (ON)' : 'Paused (OFF)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    performDailyZeroReset(getAsiaDhakaCurrentDateString(), currentUser);
+                    setSettings(getPlatformSettings());
+                    setSavedNotice(true);
+                    setTimeout(() => setSavedNotice(false), 3000);
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold transition shadow-md shadow-amber-600/20"
+                >
+                  Reset All to 0 Now
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Verticals & Categories Management */}
+          <div className="bg-slate-900/90 border border-indigo-500/30 rounded-2xl p-5 shadow-xl space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
+              <div className="flex items-center space-x-2">
+                <Tag className="w-4 h-4 text-indigo-400" />
+                <h3 className="text-xs font-bold text-white uppercase tracking-wider">
+                  Verticals &amp; Categories Management (ভার্টিক্যাল ও ক্যাটাগরি যোগ/ডিলিট)
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={handleResetVerticalsSetting}
+                className="text-[11px] text-slate-400 hover:text-indigo-300 underline"
+              >
+                Restore Defaults
+              </button>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={newVerticalInput}
+                onChange={(e) => setNewVerticalInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddVerticalSetting();
+                  }
+                }}
+                placeholder="নতুন Vertical / Category নাম লিখুন (যেমন: iGaming, Loan, Utilities)..."
+                className="flex-1 px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
+              />
+              <button
+                type="button"
+                onClick={handleAddVerticalSetting}
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center justify-center space-x-1.5 shadow-md shadow-emerald-600/20 shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Category</span>
+              </button>
+            </div>
+
+            {verticalNotice && (
+              <div
+                className={`px-3 py-2 rounded-xl text-xs font-medium border ${
+                  verticalNotice.type === 'success'
+                    ? 'bg-emerald-950/70 border-emerald-500/40 text-emerald-300'
+                    : 'bg-rose-950/70 border-rose-500/40 text-rose-300'
+                }`}
+              >
+                {verticalNotice.text}
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              {verticalCategories.length === 0 ? (
+                <span className="text-xs text-slate-500 italic">
+                  কোনো Vertical / Category নেই — উপরে নতুন নাম লিখে Add করুন।
+                </span>
+              ) : (
+                verticalCategories.map((cat) => (
+                  <div
+                    key={cat}
+                    className="flex items-center space-x-2 pl-3 pr-2 py-1.5 rounded-xl bg-slate-950 border border-slate-700/80 text-xs text-slate-200"
+                  >
+                    <span>{cat}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteVerticalSetting(cat)}
+                      title={`Delete ${cat}`}
+                      className="p-0.5 rounded text-rose-400 hover:text-white hover:bg-rose-600 transition"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* Conversion Types Management */}
+          <div className="bg-slate-900/90 border border-indigo-500/30 rounded-2xl p-5 shadow-xl space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
+              <div className="flex items-center space-x-2">
+                <Tag className="w-4 h-4 text-emerald-400" />
+                <h3 className="text-xs font-bold text-white uppercase tracking-wider">
+                  Conversion Types Management (কনভার্সন টাইপ – CPA, CPL, CPS, CPI যোগ/ডিলিট)
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={handleResetConvTypesSetting}
+                className="text-[11px] text-slate-400 hover:text-indigo-300 underline"
+              >
+                Restore Defaults
+              </button>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={newConvTypeInput}
+                onChange={(e) => setNewConvTypeInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddConvTypeSetting();
+                  }
+                }}
+                placeholder="নতুন Conversion Type লিখুন (যেমন: FTD, COD, CPC, RevShare)..."
+                className="flex-1 px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
+              />
+              <button
+                type="button"
+                onClick={handleAddConvTypeSetting}
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center justify-center space-x-1.5 shadow-md shadow-emerald-600/20 shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Type</span>
+              </button>
+            </div>
+
+            {convTypeNotice && (
+              <div
+                className={`px-3 py-2 rounded-xl text-xs font-medium border ${
+                  convTypeNotice.type === 'success'
+                    ? 'bg-emerald-950/70 border-emerald-500/40 text-emerald-300'
+                    : 'bg-rose-950/70 border-rose-500/40 text-rose-300'
+                }`}
+              >
+                {convTypeNotice.text}
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              {conversionTypes.length === 0 ? (
+                <span className="text-xs text-slate-500 italic">
+                  কোনো Conversion Type নেই — উপরে নতুন নাম লিখে Add করুন।
+                </span>
+              ) : (
+                conversionTypes.map((type) => (
+                  <div
+                    key={type}
+                    className="flex items-center space-x-2 pl-3 pr-2 py-1.5 rounded-xl bg-slate-950 border border-slate-700/80 text-xs text-slate-200 font-semibold"
+                  >
+                    <span>{type}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteConvTypeSetting(type)}
+                      title={`Delete ${type}`}
+                      className="p-0.5 rounded text-rose-400 hover:text-white hover:bg-rose-600 transition"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold flex items-center space-x-2 transition-all shadow-lg shadow-indigo-600/30"
+            >
+              <Save className="w-4 h-4" />
+              <span>Save Platform Settings</span>
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* TAB 3: Firebase Cloud Architecture */}
+      {activeTab === 'firebase' && isSuperAdmin && (
+        <div className="space-y-4">
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-3">
+            <div className="flex items-center space-x-2 pb-3 border-b border-slate-800">
+              <Cloud className="w-4 h-4 text-amber-400" />
+              <h3 className="text-xs font-bold text-white uppercase tracking-wider">
+                Cloud Firestore & Firebase Authentication Architecture
+              </h3>
+            </div>
+
+            <p className="text-xs text-slate-300 leading-relaxed">
+              The project is pre-configured with full Firestore Security Rules, Cloud Functions, and least-privilege role boundaries. In the browser, a zero-latency reactive storage engine is operating with seed records. When ready to connect your production Firebase project credentials, simply provision via the Google Cloud / Firebase console.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs mt-3">
+              <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
+                <span className="text-[10px] uppercase font-bold text-slate-400 block">Security Rules</span>
+                <p className="text-emerald-400 font-mono text-[11px] mt-1 font-semibold">
+                  ✓ firestore.rules configured (RBAC Least Privilege)
+                </p>
+              </div>
+              <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
+                <span className="text-[10px] uppercase font-bold text-slate-400 block">S2S Postback</span>
+                <p className="text-purple-400 font-mono text-[11px] mt-1 font-semibold">
+                  ✓ Idempotency protected with TrxID check
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

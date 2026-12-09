@@ -1,0 +1,6 @@
+{
+  "name": "CLICK☄DEALER — CPA Affiliate Network",
+  "description": "Production-grade CPA affiliate network platform with role-based access control, real-time tracking, conversion management, reports, and payments.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

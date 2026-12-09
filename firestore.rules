@@ -1,0 +1,124 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions for authentication and RBAC
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isSuperAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.role == 'super_admin' || 
+        getUserData().role == 'super_admin'
+      );
+    }
+
+    function isManager() {
+      return isAuthenticated() && (
+        request.auth.token.role == 'manager' || 
+        getUserData().role == 'manager'
+      );
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Platform Settings & Public Config
+    match /platformSettings/{docId} {
+      allow read: if true;
+      allow write: if isSuperAdmin();
+    }
+
+    // User Accounts
+    match /users/{userId} {
+      // Anyone can register as pending publisher
+      allow create: if isAuthenticated() && request.auth.uid == userId && request.resource.data.role == 'publisher';
+      // User can read their own profile; Super Admin & assigned Manager can read
+      allow read: if isSuperAdmin() || isOwner(userId) || (isManager() && resource.data.assignedManagerId == request.auth.uid);
+      // Users can update their basic contact info (telegram, whatsapp, website)
+      // Users CANNOT directly modify balance or role!
+      allow update: if isSuperAdmin() || (
+        isOwner(userId) && 
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'balance', 'status', 'assignedManagerId'])
+      );
+      allow delete: if isSuperAdmin();
+    }
+
+    // Managers Profiles
+    match /managers/{managerId} {
+      allow read: if true;
+      allow write: if isSuperAdmin();
+    }
+
+    // Offers Collection
+    match /offers/{offerId} {
+      // All authenticated active users can read active offers
+      allow read: if isAuthenticated() && (resource.data.status == 'active' || isSuperAdmin() || isManager());
+      // Only Super Admin can create, modify, or delete offers
+      allow write: if isSuperAdmin();
+    }
+
+    // Tracking Clicks (Immutable event logs)
+    match /trackingClicks/{clickId} {
+      allow read: if isSuperAdmin() || (isOwner(resource.data.publisherId)) || (isManager() && resource.data.managerId == request.auth.uid);
+      // Clicks are logged server-side via Cloud Functions or authenticated postback
+      allow create: if true;
+      allow update, delete: if isSuperAdmin();
+    }
+
+    // Conversions
+    match /conversions/{conversionId} {
+      allow read: if isSuperAdmin() || (isOwner(resource.data.publisherId)) || (isManager() && resource.data.managerId == request.auth.uid);
+      // Conversion postbacks must be processed via Cloud Function with admin token/service account
+      allow create, update, delete: if isSuperAdmin();
+    }
+
+    // Payment Requests
+    match /paymentRequests/{paymentId} {
+      allow read: if isSuperAdmin() || isOwner(resource.data.publisherId);
+      // Publisher can create a payment request if amount is reserved
+      allow create: if isAuthenticated() && request.resource.data.publisherId == request.auth.uid;
+      // Only admin can approve or mark paid
+      allow update, delete: if isSuperAdmin();
+    }
+
+    // Financial Ledger (Immutable append-only)
+    match /financialLedger/{ledgerId} {
+      allow read: if isSuperAdmin() || isOwner(resource.data.publisherId);
+      allow write: if isSuperAdmin();
+    }
+
+    // Live Chat Conversations & Messages
+    match /conversations/{conversationId} {
+      allow read, write: if isAuthenticated() && (
+        isSuperAdmin() || resource.data.participants.hasAny([request.auth.uid])
+      );
+    }
+
+    match /conversations/{conversationId}/messages/{messageId} {
+      allow read: if isAuthenticated() && (
+        isSuperAdmin() || get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants.hasAny([request.auth.uid])
+      );
+      allow create: if isAuthenticated() && request.resource.data.senderId == request.auth.uid;
+      allow update, delete: if isSuperAdmin();
+    }
+
+    // Audit Logs (Writeable only by Super Admin or backend service account)
+    match /auditLogs/{logId} {
+      allow read: if isSuperAdmin();
+      allow write: if isSuperAdmin();
+    }
+
+    // Daily Statistics
+    match /dailyStatistics/{dateDoc} {
+      allow read: if isAuthenticated();
+      allow write: if isSuperAdmin();
+    }
+  }
+}

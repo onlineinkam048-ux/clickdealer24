@@ -1,0 +1,3296 @@
+import {
+  User,
+  ManagerProfile,
+  Offer,
+  TrackingClick,
+  Conversion,
+  PaymentRequest,
+  FinancialLedgerEntry,
+  Conversation,
+  LiveChatMessage,
+  AuditLog,
+  PlatformSettings,
+  UserRole,
+  UserStatus,
+  PaymentMethod,
+  BankAccountDetails,
+  SavedPaymentMethod,
+  SavedMethodStatus,
+  Invoice,
+  Smartlink,
+} from '../types';
+import {
+  INITIAL_PLATFORM_SETTINGS,
+  INITIAL_USERS,
+  INITIAL_MANAGERS,
+  INITIAL_OFFERS,
+  INITIAL_CLICKS,
+  INITIAL_CONVERSIONS,
+  INITIAL_PAYMENT_REQUESTS,
+  INITIAL_LEDGER,
+  INITIAL_CONVERSATIONS,
+  INITIAL_MESSAGES,
+  INITIAL_AUDIT_LOGS,
+  INITIAL_SAVED_PAYMENT_METHODS,
+  INITIAL_INVOICES,
+  INITIAL_SMARTLINKS,
+  DEFAULT_VERTICAL_CATEGORIES,
+  DEFAULT_CONVERSION_TYPES,
+} from './mockData';
+
+export const STORAGE_KEYS = {
+  USERS: 'cd_users_v2',
+  CURRENT_USER_ID: 'cd_curr_user_id_v2',
+  MANAGERS: 'cd_managers_v2',
+  OFFERS: 'cd_offers_v2',
+  CLICKS: 'cd_clicks_v3',
+  CONVERSIONS: 'cd_conversions_v3',
+  PAYMENTS: 'cd_payments_v2',
+  SAVED_PAYMENT_METHODS: 'cd_saved_payment_methods_v2',
+  LEDGER: 'cd_ledger_v2',
+  CONVERSATIONS: 'cd_conversations_v2',
+  MESSAGES: 'cd_messages_v2',
+  AUDIT_LOGS: 'cd_audit_logs_v2',
+  SETTINGS: 'cd_settings_v2',
+  INVOICES: 'cd_invoices_v1',
+  SMARTLINKS: 'cd_smartlinks_v1',
+  DELETED_SMARTLINKS: 'cd_deleted_smartlinks_v1',
+  DELETED_OFFERS: 'cd_deleted_offers_v3',
+  DELETED_USERS: 'cd_deleted_users_v2',
+  DELETED_MANAGERS: 'cd_deleted_managers_v2',
+};
+
+const FRESH_RESET_FLAG_KEY = 'cd_fresh_reset_2026_v1';
+
+// One-time clean platform reset: removes all demo managers/users/clicks/conversions/balances
+// while preserving Super Admin account credentials and any custom offers/smartlinks (with zeroed stats).
+export function ensureFreshPlatformReset(): void {
+  if (typeof window === 'undefined' || typeof localStorage === 'undefined') return;
+  try {
+    if (localStorage.getItem(FRESH_RESET_FLAG_KEY) === 'done') return;
+
+    // 1. Keep only Super Admin account with $0 balance
+    let cleanAdmin = { ...INITIAL_USERS[0], balance: { total: 0, paid: 0, available: 0, pending: 0 } };
+    const rawUsers = localStorage.getItem(STORAGE_KEYS.USERS);
+    if (rawUsers) {
+      const parsedUsers = JSON.parse(rawUsers);
+      if (Array.isArray(parsedUsers)) {
+        const existingAdmin = parsedUsers.find(
+          (u: any) => u && (u.id === 'user_admin' || u.role === 'super_admin')
+        );
+        if (existingAdmin) {
+          cleanAdmin = {
+            ...existingAdmin,
+            id: 'user_admin',
+            role: 'super_admin',
+            status: 'active',
+            referralCode: existingAdmin.referralCode || 'ADMIN100',
+            balance: { total: 0, paid: 0, available: 0, pending: 0 },
+          };
+        }
+      }
+    }
+    localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify([cleanAdmin]));
+
+    // Ensure non-admin demo user sessions are cleared
+    const rawCurrentId = localStorage.getItem(STORAGE_KEYS.CURRENT_USER_ID);
+    if (rawCurrentId) {
+      try {
+        const parsedId = JSON.parse(rawCurrentId);
+        if (parsedId !== 'user_admin') {
+          localStorage.removeItem(STORAGE_KEYS.CURRENT_USER_ID);
+        }
+      } catch {
+        localStorage.removeItem(STORAGE_KEYS.CURRENT_USER_ID);
+      }
+    }
+
+    // 2. Clear all demo managers, clicks, conversions, payouts, ledgers, chats, logs, invoices
+    const emptyKeys = [
+      STORAGE_KEYS.MANAGERS,
+      STORAGE_KEYS.CLICKS,
+      STORAGE_KEYS.CONVERSIONS,
+      STORAGE_KEYS.PAYMENTS,
+      STORAGE_KEYS.SAVED_PAYMENT_METHODS,
+      STORAGE_KEYS.LEDGER,
+      STORAGE_KEYS.CONVERSATIONS,
+      STORAGE_KEYS.MESSAGES,
+      STORAGE_KEYS.AUDIT_LOGS,
+      STORAGE_KEYS.INVOICES,
+      STORAGE_KEYS.DELETED_USERS,
+      STORAGE_KEYS.DELETED_MANAGERS,
+    ];
+    emptyKeys.forEach((k) => localStorage.setItem(k, JSON.stringify([])));
+
+    // 3. Zero out stat counters on existing offers (preserving custom Admin offers)
+    const rawOffers = localStorage.getItem(STORAGE_KEYS.OFFERS);
+    if (rawOffers) {
+      const parsedOffers = JSON.parse(rawOffers);
+      if (Array.isArray(parsedOffers)) {
+        const zeroedOffers = parsedOffers.map((o: any) => ({
+          ...o,
+          hits: 0,
+          clicks: 0,
+          uniqueClicks: 0,
+          conversions: 0,
+          revenue: 0,
+          epc: 0,
+          cr: 0,
+        }));
+        localStorage.setItem(STORAGE_KEYS.OFFERS, JSON.stringify(zeroedOffers));
+      }
+    }
+
+    // 4. Zero out stat counters on existing smartlinks (preserving custom Admin smartlinks)
+    const rawSmartlinks = localStorage.getItem(STORAGE_KEYS.SMARTLINKS);
+    if (rawSmartlinks) {
+      const parsedSmartlinks = JSON.parse(rawSmartlinks);
+      if (Array.isArray(parsedSmartlinks)) {
+        const zeroedSmartlinks = parsedSmartlinks.map((s: any) => ({
+          ...s,
+          totalClicks: 0,
+          totalConversions: 0,
+          totalRevenue: 0,
+          epc: 0,
+          cr: 0,
+        }));
+        localStorage.setItem(STORAGE_KEYS.SMARTLINKS, JSON.stringify(zeroedSmartlinks));
+      }
+    }
+
+    localStorage.setItem(FRESH_RESET_FLAG_KEY, 'done');
+  } catch (e) {
+    console.error('Fresh platform reset migration failed:', e);
+  }
+}
+
+ensureFreshPlatformReset();
+
+// Event listener hub for real-time reactivity in React components
+type Listener = () => void;
+const listeners = new Set<Listener>();
+
+export function subscribeToStore(listener: Listener): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function notifyListeners() {
+  setTimeout(() => {
+    listeners.forEach((fn) => {
+      try {
+        fn();
+      } catch (e) {
+        console.error('Store listener error', e);
+      }
+    });
+  }, 0);
+}
+
+export function loadFromStorage<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) {
+      // If no data exists, save the fallback (default) data to localStorage first
+      saveToStorage(key, fallback);
+      return fallback;
+    }
+    return JSON.parse(raw);
+  } catch (e) {
+    console.error(`Failed to load ${key} from storage`, e);
+    return fallback;
+  }
+}
+
+export function saveToStorage<T>(key: string, data: T): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(data));
+  } catch (e) {
+    console.error(`Failed to save ${key} to storage`, e);
+  }
+}
+
+
+// Current Asia/Dhaka Date String Helper (YYYY-MM-DD)
+export function getAsiaDhakaCurrentDateString(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Dhaka',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+// Current Asia/Dhaka Time String Helper (hh:mm:ss A)
+export function getAsiaDhakaTimeString(): string {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Dhaka',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+  }).format(new Date());
+}
+
+
+// Perform complete zero reset of all clicks, conversions, offer/smartlink stats, and account balances
+export function performDailyZeroReset(
+  dhakaDate: string = getAsiaDhakaCurrentDateString(),
+  adminUser?: User
+): void {
+  // 1. Clear all clicks & conversions to 0
+  saveToStorage(STORAGE_KEYS.CLICKS, []);
+  saveToStorage(STORAGE_KEYS.CONVERSIONS, []);
+
+  // 2. Reset all user account balances to 0
+  const users = getAllUsers().map((u) => ({
+    ...u,
+    balance: {
+      total: 0,
+      paid: 0,
+      available: 0,
+      pending: 0,
+    },
+  }));
+  saveToStorage(STORAGE_KEYS.USERS, users);
+
+  // 3. Reset offer performance counters to 0 (keep offers intact)
+  const offers = getAllOffers().map((o) => ({
+    ...o,
+    hits: 0,
+    clicks: 0,
+    uniqueClicks: 0,
+    conversions: 0,
+    revenue: 0,
+    epc: 0,
+    cr: 0,
+  }));
+  saveToStorage(STORAGE_KEYS.OFFERS, offers);
+
+  // 4. Reset smartlink performance counters to 0 (keep smartlinks intact)
+  const smartlinks = getAllSmartlinks().map((s) => ({
+    ...s,
+    totalClicks: 0,
+    totalConversions: 0,
+    totalRevenue: 0,
+  }));
+  saveToStorage(STORAGE_KEYS.SMARTLINKS, smartlinks);
+
+  // 5. Log midnight reset in audit log
+  addAuditLog({
+    adminId: adminUser?.id || 'system_cron',
+    adminName: adminUser?.name || 'Midnight Auto-Reset (12:00 AM BD)',
+    adminEmail: adminUser?.email || 'system@clickdealer.cpa',
+    action: 'DAILY_MIDNIGHT_RESET_ZERO',
+    targetType: 'system',
+    targetId: dhakaDate,
+    details: adminUser
+      ? `Admin manually triggered daily zero reset for ${dhakaDate}. All clicks, conversions, and account balances set to 0.`
+      : `Automatic 12:00 AM Asia/Dhaka daily reset executed for ${dhakaDate}. All clicks, conversions, and account balances set to 0.`,
+  });
+
+  // 6. Persist updated reset date directly
+  const currentSettings = getPlatformSettings();
+  saveToStorage(STORAGE_KEYS.SETTINGS, {
+    ...currentSettings,
+    lastDailyResetAsiaDhaka: dhakaDate,
+  });
+
+  notifyListeners();
+
+  // 7. Clear server-side clicks/conversions cache so pullServerEvents won't re-import yesterday's events
+  if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
+    void fetch('/api/sync/daily-reset', { method: 'POST' }).catch(() => {});
+  }
+}
+
+// Check and perform automatic daily reset at 12:00 AM Asia/Dhaka
+export function checkDailyResetAsiaDhaka(): boolean {
+  const dhakaDate = getAsiaDhakaCurrentDateString();
+  const settings = getPlatformSettings();
+  if (settings.autoDailyMidnightReset === false) return false;
+
+  if (settings.lastDailyResetAsiaDhaka !== dhakaDate) {
+    performDailyZeroReset(dhakaDate);
+    console.log(`[CLICKDEALER] Automatic 12:00 AM Asia/Dhaka zero reset completed for ${dhakaDate}`);
+    return true;
+  }
+  return false;
+}
+
+export function getPlatformSettings(): PlatformSettings {
+  const loaded = loadFromStorage(STORAGE_KEYS.SETTINGS, INITIAL_PLATFORM_SETTINGS);
+  let changed = false;
+  if (typeof loaded.adminCommissionRatePercent !== 'number') {
+    loaded.adminCommissionRatePercent = 5.0;
+    changed = true;
+  }
+  if (
+    loaded.adminProfile?.email &&
+    ['admin@clickdealer.cpa', 'clickdealerofficial24@gmail.com'].includes(
+      loaded.adminProfile.email.toLowerCase()
+    )
+  ) {
+    loaded.adminProfile = {
+      ...loaded.adminProfile,
+      email: 'clickdealeradmin@gmail.com',
+    };
+    changed = true;
+  }
+  if (!Array.isArray(loaded.verticalCategories)) {
+    loaded.verticalCategories = [...DEFAULT_VERTICAL_CATEGORIES];
+    changed = true;
+  }
+  if (!Array.isArray(loaded.conversionTypes)) {
+    loaded.conversionTypes = [...DEFAULT_CONVERSION_TYPES];
+    changed = true;
+  }
+  if (typeof loaded.autoDailyMidnightReset !== 'boolean') {
+    loaded.autoDailyMidnightReset = true;
+    changed = true;
+  }
+  if (changed) {
+    saveToStorage(STORAGE_KEYS.SETTINGS, loaded);
+  }
+  return loaded;
+}
+
+export function getVerticalCategories(): string[] {
+  const settings = getPlatformSettings();
+  return Array.isArray(settings.verticalCategories)
+    ? settings.verticalCategories
+    : [...DEFAULT_VERTICAL_CATEGORIES];
+}
+
+export function addVerticalCategory(
+  name: string,
+  adminUser?: User
+): { success: boolean; categories: string[]; message: string } {
+  const cleaned = name.trim();
+  const current = getVerticalCategories();
+  if (!cleaned) {
+    return { success: false, categories: current, message: 'অনুগ্রহ করে Vertical / Category-এর নাম লিখুন।' };
+  }
+  if (current.some((c) => c.toLowerCase() === cleaned.toLowerCase())) {
+    return {
+      success: false,
+      categories: current,
+      message: `"${cleaned}" ইতিমধ্যেই তালিকাতে যুক্ত আছে।`,
+    };
+  }
+  const updated = [...current, cleaned];
+  updatePlatformSettings({ verticalCategories: updated });
+  if (adminUser) {
+    addAuditLog({
+      adminId: adminUser.id,
+      adminName: adminUser.name,
+      adminEmail: adminUser.email,
+      action: 'VERTICAL_CATEGORY_ADDED',
+      targetType: 'system',
+      targetId: cleaned,
+      targetName: cleaned,
+      details: `Admin added new Vertical / Category: ${cleaned}`,
+    });
+  }
+  return {
+    success: true,
+    categories: updated,
+    message: `নতুন Vertical / Category "${cleaned}" যুক্ত হয়েছে।`,
+  };
+}
+
+export function deleteVerticalCategory(
+  name: string,
+  adminUser?: User
+): { success: boolean; categories: string[]; message: string } {
+  const current = getVerticalCategories();
+  const updated = current.filter((c) => c.toLowerCase() !== name.trim().toLowerCase());
+  if (updated.length === current.length) {
+    return { success: false, categories: current, message: 'Vertical / Category পাওয়া যায়নি।' };
+  }
+  updatePlatformSettings({ verticalCategories: updated });
+  if (adminUser) {
+    addAuditLog({
+      adminId: adminUser.id,
+      adminName: adminUser.name,
+      adminEmail: adminUser.email,
+      action: 'VERTICAL_CATEGORY_DELETED',
+      targetType: 'system',
+      targetId: name,
+      targetName: name,
+      details: `Admin deleted Vertical / Category: ${name}`,
+    });
+  }
+  return {
+    success: true,
+    categories: updated,
+    message: `"${name}" ডিলিট করা হয়েছে।`,
+  };
+}
+
+export function resetVerticalCategories(adminUser?: User): string[] {
+  const defaults = [...DEFAULT_VERTICAL_CATEGORIES];
+  updatePlatformSettings({ verticalCategories: defaults });
+  if (adminUser) {
+    addAuditLog({
+      adminId: adminUser.id,
+      adminName: adminUser.name,
+      adminEmail: adminUser.email,
+      action: 'VERTICAL_CATEGORIES_RESET',
+      targetType: 'system',
+      targetId: 'vertical_categories',
+      details: 'Admin restored default Verticals & Categories.',
+    });
+  }
+  return defaults;
+}
+
+export function getConversionTypes(): string[] {
+  const settings = getPlatformSettings();
+  return Array.isArray(settings.conversionTypes)
+    ? settings.conversionTypes
+    : [...DEFAULT_CONVERSION_TYPES];
+}
+
+export function addConversionType(
+  name: string,
+  adminUser?: User
+): { success: boolean; types: string[]; message: string } {
+  const cleaned = name.trim();
+  const current = getConversionTypes();
+  if (!cleaned) {
+    return { success: false, types: current, message: 'অনুগ্রহ করে Conversion Type-এর নাম লিখুন।' };
+  }
+  if (current.some((t) => t.toLowerCase() === cleaned.toLowerCase())) {
+    return {
+      success: false,
+      types: current,
+      message: `"${cleaned}" ইতিমধ্যেই তালিকাতে যুক্ত আছে।`,
+    };
+  }
+  const updated = [...current, cleaned];
+  updatePlatformSettings({ conversionTypes: updated });
+  if (adminUser) {
+    addAuditLog({
+      adminId: adminUser.id,
+      adminName: adminUser.name,
+      adminEmail: adminUser.email,
+      action: 'CONVERSION_TYPE_ADDED',
+      targetType: 'system',
+      targetId: cleaned,
+      targetName: cleaned,
+      details: `Admin added new Conversion Type: ${cleaned}`,
+    });
+  }
+  return {
+    success: true,
+    types: updated,
+    message: `নতুন Conversion Type "${cleaned}" যুক্ত হয়েছে।`,
+  };
+}
+
+export function deleteConversionType(
+  name: string,
+  adminUser?: User
+): { success: boolean; types: string[]; message: string } {
+  const current = getConversionTypes();
+  const updated = current.filter((t) => t.toLowerCase() !== name.trim().toLowerCase());
+  if (updated.length === current.length) {
+    return { success: false, types: current, message: 'Conversion Type পাওয়া যায়নি।' };
+  }
+  updatePlatformSettings({ conversionTypes: updated });
+  if (adminUser) {
+    addAuditLog({
+      adminId: adminUser.id,
+      adminName: adminUser.name,
+      adminEmail: adminUser.email,
+      action: 'CONVERSION_TYPE_DELETED',
+      targetType: 'system',
+      targetId: name,
+      targetName: name,
+      details: `Admin deleted Conversion Type: ${name}`,
+    });
+  }
+  return {
+    success: true,
+    types: updated,
+    message: `"${name}" ডিলিট করা হয়েছে।`,
+  };
+}
+
+export function resetConversionTypes(adminUser?: User): string[] {
+  const defaults = [...DEFAULT_CONVERSION_TYPES];
+  updatePlatformSettings({ conversionTypes: defaults });
+  if (adminUser) {
+    addAuditLog({
+      adminId: adminUser.id,
+      adminName: adminUser.name,
+      adminEmail: adminUser.email,
+      action: 'CONVERSION_TYPES_RESET',
+      targetType: 'system',
+      targetId: 'conversion_types',
+      details: 'Admin restored default Conversion Types.',
+    });
+  }
+  return defaults;
+}
+
+export function getAdminCommissionRate(): number {
+  const settings = getPlatformSettings();
+  return typeof settings.adminCommissionRatePercent === 'number'
+    ? settings.adminCommissionRatePercent
+    : 5.0;
+}
+
+export function updateAdminCommissionRate(rate: number, adminUser?: User): number {
+  const clamped = Math.max(0, Math.min(100, Number(Number(rate).toFixed(2))));
+  const updated = updatePlatformSettings({ adminCommissionRatePercent: clamped }, adminUser);
+  return updated.adminCommissionRatePercent;
+}
+
+export function updatePlatformSettings(
+  updated: Partial<PlatformSettings>,
+  adminUser?: User
+): PlatformSettings {
+  const current = getPlatformSettings();
+  const merged = { ...current, ...updated };
+  saveToStorage(STORAGE_KEYS.SETTINGS, merged);
+
+  if (adminUser) {
+    addAuditLog({
+      adminId: adminUser.id,
+      adminName: adminUser.name,
+      adminEmail: adminUser.email,
+      action: 'PLATFORM_SETTINGS_UPDATED',
+      targetType: 'system',
+      targetId: 'platform_settings',
+      details: 'Super Admin updated general platform settings / admin profile.',
+    });
+  }
+
+  notifyListeners();
+  return merged;
+}
+
+// Calculate the next sequential numeric ID starting from 100 (#100)
+export function getNextUserAccountNumber(): number {
+  const users = getAllUsers();
+  // Filter out outlier reference numbers like 570 so regular auto-increments start at #100
+  const normalIds = users
+    .map((u) => u.accountNumber)
+    .filter((num): num is number => typeof num === 'number' && num >= 100 && num !== 570);
+  const maxNormalId = normalIds.length > 0 ? Math.max(...normalIds) : 99;
+  return Math.max(100, maxNormalId + 1);
+}
+
+// Display helper for account ID (#100, #101, etc.)
+export function formatUserAccountId(user?: { role?: string; accountNumber?: number } | null): string {
+  if (!user || typeof user.accountNumber !== 'number') return '#100';
+  return `#${user.accountNumber}`;
+}
+
+// Display helper for role + account ID (e.g. Publisher ID: #100, Manager ID: #101)
+export function getUserRoleDisplayId(user?: { role?: string; accountNumber?: number } | null): string {
+  if (!user) return 'ID: #100';
+  const num = typeof user.accountNumber === 'number' ? user.accountNumber : 100;
+  if (user.role === 'publisher') return `Publisher ID: #${num}`;
+  if (user.role === 'manager') return `Manager ID: #${num}`;
+  if (user.role === 'super_admin') return `Admin ID: #${num}`;
+  return `Account ID: #${num}`;
+}
+
+export function getAllUsers(): User[] {
+  const deletedUserIds = new Set(loadFromStorage<string[]>(STORAGE_KEYS.DELETED_USERS, []));
+  let users = loadFromStorage(STORAGE_KEYS.USERS, INITIAL_USERS);
+  let hasChange = false;
+
+  // Actively purge removed account 109 / user_admin_2 / clickdealerofficial24@gmail.com / old admin@clickdealer.cpa and deleted users
+  const filteredUsers = users.filter((u) => {
+    const isRemovedAdmin =
+      u.accountNumber === 109 ||
+      u.id === 'user_admin_2' ||
+      u.email.toLowerCase() === 'clickdealerofficial24@gmail.com' ||
+      u.email.toLowerCase() === 'admin@clickdealer.cpa';
+    if (isRemovedAdmin) return false;
+    if (deletedUserIds.has(u.id) || deletedUserIds.has(u.email.toLowerCase())) {
+      return false;
+    }
+    return true;
+  });
+
+  if (filteredUsers.length !== users.length) {
+    users = filteredUsers;
+    hasChange = true;
+  }
+
+  // Ensure initial users are present in storage ONLY IF not deleted
+  const existingIds = new Set(users.map((u) => u.id));
+  const existingEmails = new Set(users.map((u) => u.email.toLowerCase()));
+  INITIAL_USERS.forEach((initUser) => {
+    const isDeleted = deletedUserIds.has(initUser.id) || deletedUserIds.has(initUser.email.toLowerCase());
+    if (!isDeleted && !existingIds.has(initUser.id) && !existingEmails.has(initUser.email.toLowerCase())) {
+      users.push(initUser);
+      hasChange = true;
+    }
+  });
+
+  // Ensure Super Admin has exact new email and password
+  users.forEach((u) => {
+    if (u.id === 'user_admin' || u.role === 'super_admin') {
+      if (u.email !== 'clickdealeradmin@gmail.com' || u.password !== 'Clickdealeradmin@#7080') {
+        u.email = 'clickdealeradmin@gmail.com';
+        u.password = 'Clickdealeradmin@#7080';
+        hasChange = true;
+      }
+    }
+  });
+
+  // Keep Super Admin balance natural (no fake $2450 override)
+
+  // Ensure every user has a sequential accountNumber starting from 100
+  let seedCounter = 100;
+  users.forEach((u) => {
+    if (!u.approvedOffers) u.approvedOffers = [];
+    if (!u.pendingOffers) u.pendingOffers = [];
+    if (!u.approvedSmartlinks) u.approvedSmartlinks = [];
+    if (!u.pendingSmartlinks) u.pendingSmartlinks = [];
+    // Migration: Convert string[] pendingOffers to PendingOfferRequest[]
+    if (u.pendingOffers.length > 0 && typeof u.pendingOffers[0] === 'string') {
+        u.pendingOffers = (u.pendingOffers as unknown as string[]).map(id => ({
+            offerId: id,
+            message: 'No message provided.',
+            timestamp: new Date().toISOString()
+        }));
+    }
+    if (u.id === 'user_admin' && !u.accountNumber) {
+      u.accountNumber = 100;
+      hasChange = true;
+    } else if ((u.id === 'user_pub_pending' || u.email === 'onlineinkam048@gmail.com') && !u.accountNumber) {
+      u.accountNumber = 570; // Matches uploaded screenshot
+      hasChange = true;
+    } else if (typeof u.accountNumber !== 'number' || u.accountNumber < 100) {
+      // Find unused number starting from seedCounter
+      while (users.some((other) => other !== u && other.accountNumber === seedCounter)) {
+        seedCounter++;
+      }
+      u.accountNumber = seedCounter;
+      seedCounter++;
+      hasChange = true;
+    }
+  });
+
+  if (hasChange) {
+    saveToStorage(STORAGE_KEYS.USERS, users);
+  }
+
+  return users;
+}
+
+export function requestOfferAccess(userId: string, offerId: string, message: string): void {
+  const users = getAllUsers();
+  const user = users.find((u) => u.id === userId);
+  if (user) {
+    if (!user.pendingOffers) user.pendingOffers = [];
+    if (!user.pendingOffers.find(r => r.offerId === offerId)) {
+      user.pendingOffers.push({
+        offerId,
+        message,
+        timestamp: new Date().toISOString()
+      });
+      saveToStorage(STORAGE_KEYS.USERS, users);
+      notifyListeners();
+    }
+  }
+}
+
+export function approveOfferAccess(userId: string, offerId: string, adminUser?: User): void {
+  const users = getAllUsers();
+  const user = users.find((u) => u.id === userId);
+  if (user) {
+    if (!user.approvedOffers) user.approvedOffers = [];
+    if (!user.approvedOffers.includes(offerId)) {
+      user.approvedOffers.push(offerId);
+    }
+    user.pendingOffers = user.pendingOffers?.filter((r) => r.offerId !== offerId) || [];
+    saveToStorage(STORAGE_KEYS.USERS, users);
+    if (adminUser) {
+      addAuditLog({
+        adminId: adminUser.id,
+        adminName: adminUser.name,
+        adminEmail: adminUser.email,
+        action: 'OFFER_ACCESS_APPROVED',
+        targetType: 'offer',
+        targetId: offerId,
+        targetName: `${user.name} (${user.email})`,
+        details: `Approved offer access (${offerId}) for ${user.name} (#${user.accountNumber || user.id})`,
+      });
+    }
+    notifyListeners();
+  }
+}
+
+export function rejectOfferAccess(userId: string, offerId: string, adminUser?: User): void {
+  const users = getAllUsers();
+  const user = users.find((u) => u.id === userId);
+  if (user) {
+    user.pendingOffers = user.pendingOffers?.filter((r) => r.offerId !== offerId) || [];
+    saveToStorage(STORAGE_KEYS.USERS, users);
+    if (adminUser) {
+      addAuditLog({
+        adminId: adminUser.id,
+        adminName: adminUser.name,
+        adminEmail: adminUser.email,
+        action: 'OFFER_ACCESS_REJECTED',
+        targetType: 'offer',
+        targetId: offerId,
+        targetName: `${user.name} (${user.email})`,
+        details: `Rejected offer access request (${offerId}) for ${user.name} (#${user.accountNumber || user.id})`,
+      });
+    }
+    notifyListeners();
+  }
+}
+
+export function requestSmartlinkAccess(userId: string, smartlinkId: string, message: string): void {
+  const users = getAllUsers();
+  const user = users.find((u) => u.id === userId);
+  if (user) {
+    if (!user.pendingSmartlinks) user.pendingSmartlinks = [];
+    if (!user.pendingSmartlinks.find((r) => r.smartlinkId === smartlinkId)) {
+      user.pendingSmartlinks.push({
+        smartlinkId,
+        message,
+        timestamp: new Date().toISOString(),
+      });
+      saveToStorage(STORAGE_KEYS.USERS, users);
+      notifyListeners();
+    }
+  }
+}
+
+export function approveSmartlinkAccess(userId: string, smartlinkId: string, adminUser?: User): void {
+  const users = getAllUsers();
+  const user = users.find((u) => u.id === userId);
+  if (user) {
+    if (!user.approvedSmartlinks) user.approvedSmartlinks = [];
+    if (!user.approvedSmartlinks.includes(smartlinkId)) {
+      user.approvedSmartlinks.push(smartlinkId);
+    }
+    user.pendingSmartlinks = user.pendingSmartlinks?.filter((r) => r.smartlinkId !== smartlinkId) || [];
+    saveToStorage(STORAGE_KEYS.USERS, users);
+    if (adminUser) {
+      addAuditLog({
+        adminId: adminUser.id,
+        adminName: adminUser.name,
+        adminEmail: adminUser.email,
+        action: 'SMARTLINK_ACCESS_APPROVED',
+        targetType: 'offer',
+        targetId: smartlinkId,
+        targetName: `${user.name} (${user.email})`,
+        details: `Approved Smartlink access (${smartlinkId}) for ${user.name} (#${user.accountNumber || user.id})`,
+      });
+    }
+    notifyListeners();
+  }
+}
+
+export function rejectSmartlinkAccess(userId: string, smartlinkId: string, adminUser?: User): void {
+  const users = getAllUsers();
+  const user = users.find((u) => u.id === userId);
+  if (user) {
+    user.pendingSmartlinks = user.pendingSmartlinks?.filter((r) => r.smartlinkId !== smartlinkId) || [];
+    saveToStorage(STORAGE_KEYS.USERS, users);
+    if (adminUser) {
+      addAuditLog({
+        adminId: adminUser.id,
+        adminName: adminUser.name,
+        adminEmail: adminUser.email,
+        action: 'SMARTLINK_ACCESS_REJECTED',
+        targetType: 'offer',
+        targetId: smartlinkId,
+        targetName: `${user.name} (${user.email})`,
+        details: `Rejected Smartlink access request (${smartlinkId}) for ${user.name} (#${user.accountNumber || user.id})`,
+      });
+    }
+    notifyListeners();
+  }
+}
+
+export function getCurrentUser(): User {
+  const users = getAllUsers();
+  const currentId = localStorage.getItem(STORAGE_KEYS.CURRENT_USER_ID) || 'user_admin';
+  if (currentId === 'user_admin_2') {
+    localStorage.setItem(STORAGE_KEYS.CURRENT_USER_ID, 'user_admin');
+  }
+  const effectiveId = currentId === 'user_admin_2' ? 'user_admin' : currentId;
+  const found = users.find((u) => u.id === effectiveId);
+  return found || users[0];
+}
+
+export function setCurrentUserId(userId: string): void {
+  localStorage.setItem(STORAGE_KEYS.CURRENT_USER_ID, userId);
+  notifyListeners();
+}
+
+export function updateUser(updatedUser: User, adminUser?: User, auditReason?: string): void {
+  const users = getAllUsers();
+  const index = users.findIndex((u) => u.id === updatedUser.id);
+  if (index !== -1) {
+    users[index] = updatedUser;
+    saveToStorage(STORAGE_KEYS.USERS, users);
+
+    if (adminUser) {
+      addAuditLog({
+        adminId: adminUser.id,
+        adminName: adminUser.name,
+        adminEmail: adminUser.email,
+        action: 'USER_UPDATED',
+        targetType: 'user',
+        targetId: updatedUser.id,
+        targetName: updatedUser.name,
+        reason: auditReason,
+        details: `User profile / role / status updated to: ${updatedUser.status} (${updatedUser.role})`,
+      });
+    }
+
+    notifyListeners();
+  }
+}
+
+export function updateUserAccountProfile(
+  userId: string,
+  profileData: Partial<User>
+): User {
+  const users = getAllUsers();
+  const index = users.findIndex((u) => u.id === userId);
+  if (index === -1) return getCurrentUser();
+
+  const updatedUser: User = { ...users[index], ...profileData };
+  users[index] = updatedUser;
+  saveToStorage(STORAGE_KEYS.USERS, users);
+
+  // If this user is a manager, also sync their ManagerProfile
+  if (updatedUser.role === 'manager') {
+    const managers = getAllManagers();
+    const mIdx = managers.findIndex((m) => m.userId === userId || m.email === updatedUser.email);
+    if (mIdx !== -1) {
+      managers[mIdx] = {
+        ...managers[mIdx],
+        name: updatedUser.name,
+        email: updatedUser.email,
+        photo: updatedUser.avatar,
+        telegram: updatedUser.telegram || managers[mIdx].telegram,
+        whatsapp: updatedUser.whatsapp || managers[mIdx].whatsapp,
+        phone: updatedUser.phone,
+        country: updatedUser.country,
+        city: updatedUser.city,
+        state: updatedUser.state,
+        address: updatedUser.address,
+        zipCode: updatedUser.zipCode,
+        bio: updatedUser.bio,
+      };
+      saveToStorage(STORAGE_KEYS.MANAGERS, managers);
+    }
+  }
+
+  // If this user is a super admin, also sync PlatformSettings.adminProfile
+  if (updatedUser.role === 'super_admin') {
+    const settings = getPlatformSettings();
+    settings.adminProfile = {
+      ...settings.adminProfile,
+      fullName: updatedUser.name,
+      email: updatedUser.email,
+      photo: updatedUser.avatar,
+      telegram: updatedUser.telegram || settings.adminProfile.telegram,
+      telegramUrl: updatedUser.telegram
+        ? `https://t.me/${updatedUser.telegram.replace('@', '')}`
+        : settings.adminProfile.telegramUrl,
+      whatsapp: updatedUser.whatsapp || settings.adminProfile.whatsapp,
+      whatsappUrl: updatedUser.whatsapp
+        ? `https://wa.me/${updatedUser.whatsapp.replace(/[^0-9]/g, '')}`
+        : settings.adminProfile.whatsappUrl,
+      phone: updatedUser.phone,
+      address: updatedUser.address,
+      city: updatedUser.city,
+      state: updatedUser.state,
+      country: updatedUser.country,
+      zipCode: updatedUser.zipCode,
+      bio: updatedUser.bio,
+    };
+    saveToStorage(STORAGE_KEYS.SETTINGS, settings);
+  }
+
+  notifyListeners();
+  return updatedUser;
+}
+
+export function updateUserStatus(
+  userId: string,
+  newStatus: UserStatus,
+  reason: string,
+  adminUser: User
+): { success: boolean; error?: string } {
+  const users = getAllUsers();
+  const target = users.find((u) => u.id === userId);
+  if (!target) return { success: false, error: 'User account not found.' };
+
+  // If calling user is a manager, enforce ownership:
+  if (adminUser.role === 'manager') {
+    if (target.role !== 'publisher') {
+      return { success: false, error: 'Managers can only control publisher accounts.' };
+    }
+    const isOwner = target.assignedManagerId === adminUser.id || target.referredByManagerId === adminUser.id;
+    if (!isOwner) {
+      return { success: false, error: 'You can only update status for publishers registered under your own account.' };
+    }
+  }
+
+  target.status = newStatus;
+  target.statusReason = reason;
+  saveToStorage(STORAGE_KEYS.USERS, users);
+
+  addAuditLog({
+    adminId: adminUser.id,
+    adminName: adminUser.name,
+    adminEmail: adminUser.email,
+    action: adminUser.role === 'manager' ? `USER_STATUS_${newStatus.toUpperCase()}_BY_MANAGER` : `USER_STATUS_${newStatus.toUpperCase()}`,
+    targetType: 'user',
+    targetId: target.id,
+    targetName: target.name,
+    reason: reason,
+    details: `${adminUser.role === 'manager' ? 'Manager ' + adminUser.name : 'Admin ' + adminUser.name} updated account status of ${target.name} to ${newStatus}. Reason: ${reason}`,
+  });
+
+  notifyListeners();
+  return { success: true };
+}
+
+export function assignPublisherManager(
+  publisherId: string,
+  managerId: string,
+  adminUser: User
+): void {
+  const users = getAllUsers();
+  const publisher = users.find((u) => u.id === publisherId);
+  const manager = users.find((u) => u.id === managerId);
+  if (!publisher || !manager) return;
+
+  publisher.assignedManagerId = managerId;
+  saveToStorage(STORAGE_KEYS.USERS, users);
+
+  // Update manager's assigned count
+  const managers = getAllManagers();
+  const mProf = managers.find((m) => m.userId === managerId);
+  if (mProf) {
+    mProf.assignedPublisherCount = users.filter(
+      (u) => u.assignedManagerId === managerId && u.role === 'publisher'
+    ).length;
+    saveToStorage(STORAGE_KEYS.MANAGERS, managers);
+  }
+
+  addAuditLog({
+    adminId: adminUser.id,
+    adminName: adminUser.name,
+    adminEmail: adminUser.email,
+    action: 'MANAGER_ASSIGNED',
+    targetType: 'user',
+    targetId: publisher.id,
+    targetName: publisher.name,
+    details: `Assigned manager: ${manager.name} (${manager.email})`,
+  });
+
+  notifyListeners();
+}
+
+export function adjustPublisherBalance(
+  publisherId: string,
+  deltaAmount: number,
+  reason: string,
+  adminUser: User
+): void {
+  const users = getAllUsers();
+  const target = users.find((u) => u.id === publisherId);
+  if (!target) return;
+
+  target.balance.total += deltaAmount;
+  target.balance.available += deltaAmount;
+
+  saveToStorage(STORAGE_KEYS.USERS, users);
+
+  const ledger = getFinancialLedger();
+  ledger.unshift({
+    id: `led_adj_${Date.now()}`,
+    publisherId: target.id,
+    publisherName: target.name,
+    type: 'balance_adjustment',
+    amount: deltaAmount,
+    balanceAfter: target.balance.available,
+    referenceId: `adj_${Date.now()}`,
+    description: `Admin balance adjustment: ${deltaAmount >= 0 ? '+' : ''}$${deltaAmount.toFixed(2)} USD`,
+    timestamp: new Date().toISOString(),
+    adminReason: reason,
+    performedBy: `${adminUser.name} (${adminUser.email})`,
+  });
+  saveToStorage(STORAGE_KEYS.LEDGER, ledger);
+
+  addAuditLog({
+    adminId: adminUser.id,
+    adminName: adminUser.name,
+    adminEmail: adminUser.email,
+    action: 'BALANCE_ADJUSTMENT',
+    targetType: 'user',
+    targetId: target.id,
+    targetName: target.name,
+    reason: reason,
+    details: `Adjusted balance by $${deltaAmount.toFixed(2)} USD. New available balance: $${target.balance.available.toFixed(2)} USD`,
+  });
+
+  notifyListeners();
+}
+
+export function getAllManagers(): ManagerProfile[] {
+  const deletedMgrIds = new Set(loadFromStorage<string[]>(STORAGE_KEYS.DELETED_MANAGERS, []));
+  let managers = loadFromStorage(STORAGE_KEYS.MANAGERS, INITIAL_MANAGERS);
+  let changed = false;
+
+  // Filter out any managers that were explicitly deleted
+  const filtered = managers.filter((m) => {
+    if (deletedMgrIds.has(m.id) || deletedMgrIds.has(m.userId) || (m.email && deletedMgrIds.has(m.email.toLowerCase()))) {
+      return false;
+    }
+    return true;
+  });
+
+  if (filtered.length !== managers.length) {
+    managers = filtered;
+    changed = true;
+  }
+
+  const existingMgrUserIds = new Set(managers.map((m) => m.userId));
+  const existingEmails = new Set(managers.map((m) => (m.email || '').toLowerCase()));
+  INITIAL_MANAGERS.forEach((initMgr) => {
+    const isDeleted =
+      deletedMgrIds.has(initMgr.id) ||
+      deletedMgrIds.has(initMgr.userId) ||
+      (initMgr.email && deletedMgrIds.has(initMgr.email.toLowerCase()));
+    if (!isDeleted && !existingMgrUserIds.has(initMgr.userId) && !existingEmails.has(initMgr.email.toLowerCase())) {
+      managers.push(initMgr);
+      changed = true;
+    }
+  });
+
+  const users = getAllUsers();
+  managers.forEach((m) => {
+    const matchedUser = users.find((u) => u.id === m.userId || u.email === m.email);
+    if (matchedUser && matchedUser.accountNumber && m.accountNumber !== matchedUser.accountNumber) {
+      m.accountNumber = matchedUser.accountNumber;
+      changed = true;
+    }
+  });
+  if (changed) {
+    saveToStorage(STORAGE_KEYS.MANAGERS, managers);
+  }
+  return managers;
+}
+
+export function adminUpdateUser(
+  userId: string,
+  updates: Partial<User>,
+  adminUser: User,
+  reason?: string
+): { success: boolean; user?: User; error?: string } {
+  const users = getAllUsers();
+  const index = users.findIndex((u) => u.id === userId);
+  if (index === -1) {
+    return { success: false, error: 'User not found' };
+  }
+
+  const existing = users[index];
+  const oldRole = existing.role;
+  const newRole = updates.role ?? oldRole;
+
+  // If calling user is a manager, restrict editing to their own publishers
+  if (adminUser.role === 'manager') {
+    if (existing.role !== 'publisher') {
+      return { success: false, error: 'Managers can only edit publisher accounts.' };
+    }
+    const isOwner = existing.assignedManagerId === adminUser.id || existing.referredByManagerId === adminUser.id;
+    if (!isOwner) {
+      return { success: false, error: 'You can only edit publishers registered under your own account.' };
+    }
+    // Prevent managers from changing role or transferring publisher to another manager
+    updates.role = 'publisher';
+    updates.assignedManagerId = existing.assignedManagerId;
+  }
+
+  // Prevent self-demoting the active super admin from super_admin to another role if it's the current user
+  if (userId === adminUser.id && updates.role && updates.role !== 'super_admin') {
+    return { success: false, error: 'Cannot revoke Super Admin role from your own active account.' };
+  }
+
+  // Prevent self-suspending
+  if (userId === adminUser.id && updates.status && updates.status !== 'active') {
+    return { success: false, error: 'Cannot suspend or deactivate your own active Super Admin account.' };
+  }
+
+  const updatedUser: User = {
+    ...existing,
+    ...updates,
+    balance: updates.balance
+      ? { ...existing.balance, ...updates.balance }
+      : existing.balance,
+  };
+
+  users[index] = updatedUser;
+  saveToStorage(STORAGE_KEYS.USERS, users);
+
+  // Sync with ManagerProfiles
+  const managers = getAllManagers();
+  const mIndex = managers.findIndex((m) => m.userId === userId || m.email === existing.email);
+
+  if (newRole === 'manager') {
+    const defaultRefCode = `REF-${updatedUser.name.replace(/\s+/g, '').slice(0, 4).toUpperCase()}${Math.floor(100 + Math.random() * 900)}`;
+    if (mIndex !== -1) {
+      managers[mIndex] = {
+        ...managers[mIndex],
+        name: updatedUser.name,
+        email: updatedUser.email,
+        photo: updatedUser.avatar,
+        telegram: updatedUser.telegram || managers[mIndex].telegram,
+        whatsapp: updatedUser.whatsapp || managers[mIndex].whatsapp,
+        phone: updatedUser.phone,
+        country: updatedUser.country,
+        city: updatedUser.city,
+        state: updatedUser.state,
+        address: updatedUser.address,
+        zipCode: updatedUser.zipCode,
+        bio: updatedUser.bio,
+        status: updatedUser.status,
+      };
+    } else {
+      // Create manager profile
+      const newMgr: ManagerProfile = {
+        id: `mgr_${Date.now()}`,
+        userId: updatedUser.id,
+        name: updatedUser.name,
+        email: updatedUser.email,
+        photo: updatedUser.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
+        telegram: updatedUser.telegram || '@manager',
+        whatsapp: updatedUser.whatsapp || '+12025550199',
+        phone: updatedUser.phone,
+        country: updatedUser.country || 'United States',
+        city: updatedUser.city,
+        state: updatedUser.state,
+        address: updatedUser.address,
+        zipCode: updatedUser.zipCode,
+        bio: updatedUser.bio || 'Affiliate Account Manager',
+        referralCode: defaultRefCode,
+        referralUrl: `https://cpa.clickdealer.network/register?ref=${defaultRefCode}`,
+        assignedPublisherCount: 0,
+        status: updatedUser.status,
+        totalTeamRevenue: 0,
+      };
+      managers.push(newMgr);
+    }
+    saveToStorage(STORAGE_KEYS.MANAGERS, managers);
+  } else if (oldRole === 'manager') {
+    // Demoted from manager: remove from managers list and unassign publishers
+    if (mIndex !== -1) {
+      managers.splice(mIndex, 1);
+      saveToStorage(STORAGE_KEYS.MANAGERS, managers);
+      // Unassign publishers
+      users.forEach((u) => {
+        if (u.assignedManagerId === userId) {
+          u.assignedManagerId = undefined;
+        }
+      });
+      saveToStorage(STORAGE_KEYS.USERS, users);
+    }
+  }
+
+  // Audit log
+  addAuditLog({
+    adminId: adminUser.id,
+    adminName: adminUser.name,
+    adminEmail: adminUser.email,
+    action: 'USER_EDITED_BY_ADMIN',
+    targetType: 'user',
+    targetId: updatedUser.id,
+    targetName: updatedUser.name,
+    reason: reason || 'Super Admin edited user account profile & credentials.',
+    details: `Updated details for ${updatedUser.name} (${updatedUser.role}, ${updatedUser.status})`,
+  });
+
+  notifyListeners();
+  return { success: true, user: updatedUser };
+}
+
+export function deleteUser(
+  userId: string,
+  adminUser: User,
+  reason?: string
+): { success: boolean; error?: string } {
+  const users = getAllUsers();
+  const target = users.find((u) => u.id === userId);
+  if (!target) {
+    return { success: false, error: 'User account not found.' };
+  }
+
+  // Guard: Cannot delete self
+  if (userId === adminUser.id) {
+    return { success: false, error: 'Cannot delete your own active account!' };
+  }
+
+  // If calling user is a manager:
+  if (adminUser.role === 'manager') {
+    if (target.role !== 'publisher') {
+      return { success: false, error: 'Managers can only delete publisher accounts.' };
+    }
+    const isOwner = target.assignedManagerId === adminUser.id || target.referredByManagerId === adminUser.id;
+    if (!isOwner) {
+      return { success: false, error: 'You can only delete publishers under your own manager account.' };
+    }
+  }
+
+  // Guard: Cannot delete the only remaining super admin
+  const admins = users.filter((u) => u.role === 'super_admin');
+  if (target.role === 'super_admin' && admins.length <= 1) {
+    return { success: false, error: 'Cannot delete the only Super Admin account on this platform.' };
+  }
+
+  // Remove from users list
+  const filteredUsers = users.filter((u) => u.id !== userId);
+
+  // If this was a manager, also remove from managers list and unassign publishers
+  if (target.role === 'manager') {
+    const managers = getAllManagers().filter((m) => m.userId !== userId && m.email !== target.email);
+    saveToStorage(STORAGE_KEYS.MANAGERS, managers);
+
+    // Unassign publishers
+    filteredUsers.forEach((u) => {
+      if (u.assignedManagerId === userId) {
+        u.assignedManagerId = undefined;
+      }
+    });
+  }
+
+  // Update manager's assigned publisher count if this publisher had an assigned manager
+  const targetMgrId = target.assignedManagerId || target.referredByManagerId;
+  if (targetMgrId) {
+    const managers = getAllManagers();
+    const mgrProf = managers.find((m) => m.userId === targetMgrId);
+    if (mgrProf) {
+      mgrProf.assignedPublisherCount = filteredUsers.filter(
+        (u) => (u.assignedManagerId === targetMgrId || u.referredByManagerId === targetMgrId) && u.role === 'publisher'
+      ).length;
+      saveToStorage(STORAGE_KEYS.MANAGERS, managers);
+    }
+  }
+
+  // Permanently record in deleted users and managers so they never resurrect
+  const deletedUsers = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_USERS, []);
+  if (!deletedUsers.includes(target.id)) deletedUsers.push(target.id);
+  if (target.email && !deletedUsers.includes(target.email.toLowerCase())) {
+    deletedUsers.push(target.email.toLowerCase());
+  }
+  saveToStorage(STORAGE_KEYS.DELETED_USERS, deletedUsers);
+
+  if (target.role === 'manager') {
+    const deletedMgrs = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_MANAGERS, []);
+    if (!deletedMgrs.includes(target.id)) deletedMgrs.push(target.id);
+    if (target.email && !deletedMgrs.includes(target.email.toLowerCase())) {
+      deletedMgrs.push(target.email.toLowerCase());
+    }
+    saveToStorage(STORAGE_KEYS.DELETED_MANAGERS, deletedMgrs);
+  }
+
+  saveToStorage(STORAGE_KEYS.USERS, filteredUsers);
+
+  // Audit log
+  addAuditLog({
+    adminId: adminUser.id,
+    adminName: adminUser.name,
+    adminEmail: adminUser.email,
+    action: adminUser.role === 'manager' ? 'USER_DELETED_BY_MANAGER' : 'USER_DELETED_BY_ADMIN',
+    targetType: 'user',
+    targetId: target.id,
+    targetName: target.name,
+    reason: reason || 'Permanently removed.',
+    details: `Deleted ${target.role} account: ${target.name} (${target.email}) by ${adminUser.name} (${adminUser.role})`,
+  });
+
+  notifyListeners();
+  return { success: true };
+}
+
+// Add new publisher and update manager's publisher count
+export function registerPublisher(newUser: User): void {
+  const users = getAllUsers();
+  users.unshift(newUser);
+  saveToStorage(STORAGE_KEYS.USERS, users);
+
+  if (newUser.assignedManagerId) {
+    const managers = getAllManagers();
+    const managerIndex = managers.findIndex((m) => m.userId === newUser.assignedManagerId);
+    if (managerIndex !== -1) {
+      managers[managerIndex].assignedPublisherCount += 1;
+      saveToStorage(STORAGE_KEYS.MANAGERS, managers);
+    }
+  }
+
+  addAuditLog({
+    adminId: 'system_auth',
+    adminName: 'Registration Gateway',
+    adminEmail: 'auth@clickdealer.cpa',
+    action: 'PUBLISHER_REGISTERED',
+    targetType: 'user',
+    targetId: newUser.id,
+    targetName: newUser.name,
+    details: `New publisher application submitted. Status: ${newUser.status}. Assigned manager: ${newUser.assignedManagerId ? newUser.assignedManagerId : 'None (Admin Controlled)'}`,
+  });
+
+  notifyListeners();
+  void syncConfigToServer();
+}
+
+export function adminCreateUser(
+  userData: {
+    name: string;
+    email: string;
+    password?: string;
+    role: UserRole;
+    status: UserStatus;
+    country: string;
+    phone?: string;
+    telegram?: string;
+    whatsapp?: string;
+    website?: string;
+    trafficSource?: string;
+    verticals?: string[];
+    address?: string;
+    city?: string;
+    state?: string;
+    zipCode?: string;
+    bio?: string;
+    avatar?: string;
+    initialBalance?: number;
+    assignedManagerId?: string;
+  },
+  adminUser: User
+): { success: boolean; user?: User; error?: string } {
+  const users = getAllUsers();
+  const existing = users.find((u) => u.email.toLowerCase() === userData.email.toLowerCase());
+  if (existing) {
+    return { success: false, error: 'A user with this email address already exists.' };
+  }
+
+  const userId = `usr_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+  const initBal = Math.max(0, Number(userData.initialBalance || 0));
+  const newAccountNumber = getNextUserAccountNumber();
+
+  const newUser: User = {
+    id: userId,
+    accountNumber: newAccountNumber,
+    name: userData.name,
+    email: userData.email,
+    password: userData.password,
+    role: userData.role,
+    status: userData.status,
+    avatar:
+      userData.avatar ||
+      `https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150`,
+    country: userData.country || 'Bangladesh',
+    city: userData.city,
+    state: userData.state,
+    address: userData.address,
+    zipCode: userData.zipCode,
+    phone: userData.phone,
+    website: userData.website,
+    trafficSource: userData.trafficSource || 'Facebook Ads / Native',
+    verticals: userData.verticals,
+    telegram: userData.telegram,
+    whatsapp: userData.whatsapp,
+    bio: userData.bio,
+    assignedManagerId: userData.assignedManagerId,
+    balance: {
+      total: initBal,
+      paid: 0,
+      available: initBal,
+      pending: 0,
+    },
+    createdAt: new Date().toISOString(),
+  };
+
+  users.unshift(newUser);
+  saveToStorage(STORAGE_KEYS.USERS, users);
+
+  if (newUser.role === 'manager') {
+    const managers = getAllManagers();
+    const defaultRefCode = `REF-${newUser.name.replace(/\s+/g, '').slice(0, 4).toUpperCase()}${Math.floor(100 + Math.random() * 900)}`;
+    const newMgr: ManagerProfile = {
+      id: `mgr_${Date.now()}`,
+      userId: newUser.id,
+      accountNumber: newAccountNumber,
+      name: newUser.name,
+      email: newUser.email,
+      password: newUser.password,
+      photo: newUser.avatar,
+      telegram: newUser.telegram || '@manager',
+      whatsapp: newUser.whatsapp || '+12025550199',
+      phone: newUser.phone,
+      country: newUser.country,
+      city: newUser.city,
+      state: newUser.state,
+      address: newUser.address,
+      zipCode: newUser.zipCode,
+      bio: newUser.bio || 'Affiliate Account Manager',
+      referralCode: defaultRefCode,
+      referralUrl: `https://cpa.clickdealer.network/register?ref=${defaultRefCode}`,
+      assignedPublisherCount: 0,
+      status: newUser.status,
+      totalTeamRevenue: 0,
+    };
+    managers.unshift(newMgr);
+    saveToStorage(STORAGE_KEYS.MANAGERS, managers);
+  }
+
+  addAuditLog({
+    adminId: adminUser.id,
+    adminName: adminUser.name,
+    adminEmail: adminUser.email,
+    action: 'USER_CREATED_BY_ADMIN',
+    targetType: 'user',
+    targetId: newUser.id,
+    targetName: newUser.name,
+    details: `Super Admin provisioned new account: ${newUser.name} (${newUser.role}, ${newUser.status})`,
+  });
+
+  notifyListeners();
+  void syncConfigToServer();
+  return { success: true, user: newUser };
+}
+
+export function adminUpdateManager(
+  managerId: string,
+  updates: Partial<ManagerProfile>,
+  adminUser: User,
+  reason?: string
+): { success: boolean; manager?: ManagerProfile; error?: string } {
+  const managers = getAllManagers();
+  const mIndex = managers.findIndex((m) => m.id === managerId || m.userId === managerId);
+  if (mIndex === -1) {
+    return { success: false, error: 'Manager profile not found.' };
+  }
+
+  const existing = managers[mIndex];
+  const updatedManager: ManagerProfile = {
+    ...existing,
+    ...updates,
+  };
+
+  managers[mIndex] = updatedManager;
+  saveToStorage(STORAGE_KEYS.MANAGERS, managers);
+
+  // Sync corresponding user in users list
+  const users = getAllUsers();
+  const uIndex = users.findIndex((u) => u.id === updatedManager.userId || u.email === existing.email);
+  if (uIndex !== -1) {
+    users[uIndex] = {
+      ...users[uIndex],
+      name: updatedManager.name,
+      email: updatedManager.email,
+      avatar: updatedManager.photo || users[uIndex].avatar,
+      phone: updatedManager.phone ?? users[uIndex].phone,
+      telegram: updatedManager.telegram ?? users[uIndex].telegram,
+      whatsapp: updatedManager.whatsapp ?? users[uIndex].whatsapp,
+      country: updatedManager.country ?? users[uIndex].country,
+      city: updatedManager.city ?? users[uIndex].city,
+      state: updatedManager.state ?? users[uIndex].state,
+      address: updatedManager.address ?? users[uIndex].address,
+      zipCode: updatedManager.zipCode ?? users[uIndex].zipCode,
+      bio: updatedManager.bio ?? users[uIndex].bio,
+      status: updatedManager.status ?? users[uIndex].status,
+    };
+    saveToStorage(STORAGE_KEYS.USERS, users);
+  }
+
+  addAuditLog({
+    adminId: adminUser.id,
+    adminName: adminUser.name,
+    adminEmail: adminUser.email,
+    action: 'MANAGER_EDITED_BY_ADMIN',
+    targetType: 'user',
+    targetId: updatedManager.id,
+    targetName: updatedManager.name,
+    reason: reason || 'Super Admin updated affiliate manager credentials & details.',
+    details: `Updated manager profile: ${updatedManager.name} (${updatedManager.email})`,
+  });
+
+  notifyListeners();
+  return { success: true, manager: updatedManager };
+}
+
+export function deleteManagerProfile(
+  managerId: string,
+  adminUser: User,
+  reason?: string
+): { success: boolean; error?: string } {
+  const managers = getAllManagers();
+  const target = managers.find((m) => m.id === managerId || m.userId === managerId);
+  if (!target) {
+    return { success: false, error: 'Manager not found.' };
+  }
+
+  // Guard: Cannot delete if linked user is the active admin
+  if (target.userId === adminUser.id) {
+    return { success: false, error: 'Cannot delete active Super Admin account!' };
+  }
+
+  // Record permanently in deleted managers and users so they never resurrect
+  const deletedMgrs = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_MANAGERS, []);
+  if (!deletedMgrs.includes(target.id)) deletedMgrs.push(target.id);
+  if (!deletedMgrs.includes(target.userId)) deletedMgrs.push(target.userId);
+  if (target.email && !deletedMgrs.includes(target.email.toLowerCase())) {
+    deletedMgrs.push(target.email.toLowerCase());
+  }
+  saveToStorage(STORAGE_KEYS.DELETED_MANAGERS, deletedMgrs);
+
+  const deletedUsers = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_USERS, []);
+  if (!deletedUsers.includes(target.userId)) deletedUsers.push(target.userId);
+  if (target.email && !deletedUsers.includes(target.email.toLowerCase())) {
+    deletedUsers.push(target.email.toLowerCase());
+  }
+  saveToStorage(STORAGE_KEYS.DELETED_USERS, deletedUsers);
+
+  // Remove from managers list
+  const filteredManagers = managers.filter((m) => m.id !== target.id && m.userId !== target.userId);
+  saveToStorage(STORAGE_KEYS.MANAGERS, filteredManagers);
+
+  // Remove corresponding user from users list
+  const users = getAllUsers();
+  const filteredUsers = users.filter((u) => u.id !== target.userId && u.email !== target.email);
+
+  // Unassign publishers
+  filteredUsers.forEach((u) => {
+    if (u.assignedManagerId === target.userId) {
+      u.assignedManagerId = undefined;
+    }
+  });
+
+  saveToStorage(STORAGE_KEYS.USERS, filteredUsers);
+
+  addAuditLog({
+    adminId: adminUser.id,
+    adminName: adminUser.name,
+    adminEmail: adminUser.email,
+    action: 'MANAGER_DELETED_BY_ADMIN',
+    targetType: 'user',
+    targetId: target.id,
+    targetName: target.name,
+    reason: reason || 'Permanently deleted by Super Admin.',
+    details: `Deleted manager profile & account for: ${target.name} (${target.email}). Publishers unassigned.`,
+  });
+
+  notifyListeners();
+  return { success: true };
+}
+
+export function getAllOffers(): Offer[] {
+  const deletedIds = new Set(loadFromStorage<string[]>(STORAGE_KEYS.DELETED_OFFERS, []));
+  let loaded = loadFromStorage<Offer[]>(STORAGE_KEYS.OFFERS, INITIAL_OFFERS);
+  
+  // Filter out any offers that were explicitly deleted
+  let hasDeletedInLoaded = false;
+  loaded = loaded.filter((o) => {
+    if (deletedIds.has(o.id)) {
+      hasDeletedInLoaded = true;
+      return false;
+    }
+    return true;
+  });
+
+  const existingIds = new Set(loaded.map((o) => o.id));
+  let hasMissing = false;
+  INITIAL_OFFERS.forEach((initOff) => {
+    if (!existingIds.has(initOff.id) && !deletedIds.has(initOff.id)) {
+      loaded.push(initOff);
+      hasMissing = true;
+    }
+  });
+
+  // Ensure new fields (requiresApplication, conversionType, allowedDevices, restrictedTraffic, termsAndConditions) are set
+  let hasRequiresAppChange = false;
+  loaded.forEach((o) => {
+    if (o.requiresApplication !== true) {
+      o.requiresApplication = true;
+      hasRequiresAppChange = true;
+    }
+    if (!o.conversionType) {
+      if (o.conversionEvent?.includes('FTD') || o.conversionEvent?.includes('Deposit')) o.conversionType = 'CPA';
+      else if (o.conversionEvent?.includes('Lead') || o.conversionEvent?.includes('Opt-In') || o.conversionEvent?.includes('KYC')) o.conversionType = 'CPL';
+      else if (o.conversionEvent?.includes('Sale') || o.conversionEvent?.includes('Subscription') || o.conversionEvent?.includes('CPS')) o.conversionType = 'CPS';
+      else if (o.conversionEvent?.includes('Install') || o.conversionEvent?.includes('CPI')) o.conversionType = 'CPI';
+      else o.conversionType = 'CPA';
+    }
+    if (!o.allowedDevices || o.allowedDevices.length === 0) {
+      o.allowedDevices = ['Windows', 'Android', 'iPhone', 'iPad', 'MacOS'];
+    }
+    if (!o.allowedTraffic || o.allowedTraffic.length === 0) {
+      o.allowedTraffic = ['Facebook', 'Google', 'TikTok', 'Website'];
+    }
+    if (!o.restrictedTraffic) {
+      o.restrictedTraffic = ['Adult Traffic', 'Bot / Proxy', 'Incent / Motivated', 'Fraud / Spam'];
+    }
+    if (!o.termsAndConditions) {
+      o.termsAndConditions = '১. কোনো প্রকার বট, প্রক্সি বা ভিপিএন ট্রাফিক গ্রহণযোগ্য নয়।\n২. ফেক বা ফ্রড লিড পাওয়া গেলে পেমেন্ট বাতিল ও অ্যাকাউন্ট ব্যান হতে পারে।\n৩. শুধুমাত্র অনুমোদিত ট্রাফিক সোর্স থেকেই ট্রাফিক পাঠাতে হবে।';
+    }
+  });
+
+  if (hasMissing || hasDeletedInLoaded || hasRequiresAppChange) {
+    saveToStorage(STORAGE_KEYS.OFFERS, loaded);
+  }
+  return loaded;
+}
+
+export function saveOffer(offer: Offer, adminUser: User): void {
+  const sanitizedOffer: Offer = {
+    ...offer,
+    requiresApplication: true,
+    offerUrl: offer.offerUrl ? sanitizeExternalUrl(offer.offerUrl) : offer.offerUrl,
+  };
+  const offers = getAllOffers();
+  const idx = offers.findIndex((o) => o.id === sanitizedOffer.id);
+  if (idx !== -1) {
+    offers[idx] = sanitizedOffer;
+    addAuditLog({
+      adminId: adminUser.id,
+      adminName: adminUser.name,
+      adminEmail: adminUser.email,
+      action: 'OFFER_UPDATED',
+      targetType: 'offer',
+      targetId: sanitizedOffer.id,
+      targetName: sanitizedOffer.name,
+      details: `Updated offer ${sanitizedOffer.offerCode} (${sanitizedOffer.name}) - Payout: $${sanitizedOffer.payout}`,
+    });
+  } else {
+    offers.unshift(sanitizedOffer);
+    addAuditLog({
+      adminId: adminUser.id,
+      adminName: adminUser.name,
+      adminEmail: adminUser.email,
+      action: 'OFFER_CREATED',
+      targetType: 'offer',
+      targetId: sanitizedOffer.id,
+      targetName: sanitizedOffer.name,
+      details: `Created new offer ${sanitizedOffer.offerCode} (${sanitizedOffer.name}) - Payout: $${sanitizedOffer.payout}`,
+    });
+  }
+  saveToStorage(STORAGE_KEYS.OFFERS, offers);
+  notifyListeners();
+  void syncConfigToServer();
+}
+
+export function deleteOffer(offerId: string, adminUser: User): void {
+  // Record permanently in deleted offer IDs so it is never re-seeded
+  const deletedIds = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_OFFERS, []);
+  if (!deletedIds.includes(offerId)) {
+    deletedIds.push(offerId);
+    saveToStorage(STORAGE_KEYS.DELETED_OFFERS, deletedIds);
+  }
+
+  let offers = loadFromStorage<Offer[]>(STORAGE_KEYS.OFFERS, INITIAL_OFFERS);
+  const target = offers.find((o) => o.id === offerId);
+  offers = offers.filter((o) => o.id !== offerId);
+  saveToStorage(STORAGE_KEYS.OFFERS, offers);
+
+  // Also remove this offer from all users' approved/pending lists
+  const users = getAllUsers();
+  users.forEach((u) => {
+    if (u.approvedOffers?.includes(offerId)) {
+      u.approvedOffers = u.approvedOffers.filter((id) => id !== offerId);
+    }
+    if (u.pendingOffers?.find((r) => r.offerId === offerId)) {
+      u.pendingOffers = u.pendingOffers.filter((r) => r.offerId !== offerId);
+    }
+  });
+  saveToStorage(STORAGE_KEYS.USERS, users);
+
+  if (target) {
+    addAuditLog({
+      adminId: adminUser.id,
+      adminName: adminUser.name,
+      adminEmail: adminUser.email,
+      action: 'OFFER_DELETED',
+      targetType: 'offer',
+      targetId: offerId,
+      targetName: target.name,
+      details: `Deleted offer ${target.offerCode} (${target.name})`,
+    });
+  }
+  notifyListeners();
+  void syncConfigToServer();
+}
+
+export function getAllClicks(): TrackingClick[] {
+  return loadFromStorage(STORAGE_KEYS.CLICKS, INITIAL_CLICKS);
+}
+
+export function getAllConversions(): Conversion[] {
+  return loadFromStorage(STORAGE_KEYS.CONVERSIONS, INITIAL_CONVERSIONS);
+}
+
+export function getPaymentRequests(): PaymentRequest[] {
+  const loaded = loadFromStorage(STORAGE_KEYS.PAYMENTS, INITIAL_PAYMENT_REQUESTS);
+  const defaultRate = getAdminCommissionRate();
+  return loaded.map((req) => {
+    if (typeof req.fee !== 'number' || (req.fee === 0 && req.amount > 0)) {
+      const rate = req.adminCommissionRate ?? defaultRate;
+      const fee = Number(((req.amount * rate) / 100).toFixed(2));
+      const netAmount = Number((req.amount - fee).toFixed(2));
+      return {
+        ...req,
+        fee,
+        adminCommissionRate: rate,
+        netAmount: req.netAmount ?? netAmount,
+      };
+    }
+    return req;
+  });
+}
+
+// ==================== SAVED PAYMENT METHODS & ADMIN APPROVAL ====================
+
+export function getSavedPaymentMethods(): SavedPaymentMethod[] {
+  return loadFromStorage(STORAGE_KEYS.SAVED_PAYMENT_METHODS, INITIAL_SAVED_PAYMENT_METHODS);
+}
+
+export function getSavedPaymentMethodsByUser(userId: string): SavedPaymentMethod[] {
+  const methods = getSavedPaymentMethods();
+  return methods.filter((m) => m.userId === userId);
+}
+
+export function addSavedPaymentMethod(params: {
+  userId: string;
+  userName: string;
+  userRole: UserRole;
+  method: PaymentMethod;
+  accountTitle: string;
+  accountDetails: string;
+  mobileAccountType?: 'Personal' | 'Merchant' | 'Agent';
+  mobileNumber?: string;
+  bankDetails?: BankAccountDetails;
+  cryptoAddress?: string;
+  wireDetails?: string;
+  isDefault?: boolean;
+}): { success: boolean; message: string; method?: SavedPaymentMethod } {
+  const methods = getSavedPaymentMethods();
+  const isSuperAdmin = params.userRole === 'super_admin';
+
+  // If set as default, clear default from user's other methods
+  if (params.isDefault) {
+    methods.forEach((m) => {
+      if (m.userId === params.userId) m.isDefault = false;
+    });
+  }
+
+  // Super admin methods are auto-approved; publisher/manager methods require Admin Approval
+  const initialStatus: SavedMethodStatus = isSuperAdmin ? 'approved' : 'pending';
+
+  const newMethod: SavedPaymentMethod = {
+    id: `spm_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+    userId: params.userId,
+    userName: params.userName,
+    userRole: params.userRole,
+    method: params.method,
+    accountTitle: params.accountTitle || `${params.method} Account`,
+    accountDetails: params.accountDetails,
+    mobileAccountType: params.mobileAccountType,
+    mobileNumber: params.mobileNumber,
+    bankDetails: params.bankDetails,
+    cryptoAddress: params.cryptoAddress,
+    wireDetails: params.wireDetails,
+    isDefault: params.isDefault || methods.filter((m) => m.userId === params.userId).length === 0,
+    status: initialStatus,
+    createdAt: new Date().toISOString(),
+    reviewedAt: isSuperAdmin ? new Date().toISOString() : undefined,
+    reviewedBy: isSuperAdmin ? 'System (Admin Self)' : undefined,
+  };
+
+  methods.unshift(newMethod);
+  saveToStorage(STORAGE_KEYS.SAVED_PAYMENT_METHODS, methods);
+
+  addAuditLog({
+    adminId: params.userId,
+    adminName: params.userName,
+    adminEmail: '',
+    action: isSuperAdmin ? 'PAYMENT_METHOD_ADDED' : 'PAYMENT_METHOD_SUBMITTED_FOR_APPROVAL',
+    targetType: 'system',
+    targetId: newMethod.id,
+    targetName: `${params.userName} - ${params.method}`,
+    details: `${params.userName} (${params.userRole}) added ${params.method} payment method: ${newMethod.accountTitle} (${initialStatus}).`,
+  });
+
+  notifyListeners();
+
+  return {
+    success: true,
+    message: isSuperAdmin
+      ? 'পেমেন্ট মেথডটি সফলভাবে সেভ করা হয়েছে!'
+      : 'পেমেন্ট মেথডটি সফলভাবে সেভ হয়েছে এবং অ্যাডমিনের অনুমোদনের (Pending Admin Approval) জন্য জমা হয়েছে। অ্যাডমিন চেক করে অনুমোদন দিলে আপনি এটি দিয়ে উইথড্র করতে পারবেন।',
+    method: newMethod,
+  };
+}
+
+export function updateSavedPaymentMethod(
+  id: string,
+  updates: Partial<SavedPaymentMethod>,
+  currentUser: User
+): { success: boolean; message: string } {
+  const methods = getSavedPaymentMethods();
+  const idx = methods.findIndex((m) => m.id === id);
+  if (idx === -1) {
+    return { success: false, message: 'পেমেন্ট মেথডটি খুঁজে পাওয়া যায়নি।' };
+  }
+
+  const existing = methods[idx];
+  const isSuperAdmin = currentUser.role === 'super_admin';
+
+  if (!isSuperAdmin && existing.userId !== currentUser.id) {
+    return { success: false, message: 'অননুমোদিত অ্যাক্সেস।' };
+  }
+
+  const isDetailsChanged =
+    updates.accountDetails !== undefined ||
+    updates.mobileNumber !== undefined ||
+    updates.bankDetails !== undefined ||
+    updates.cryptoAddress !== undefined;
+
+  const nextStatus: SavedMethodStatus = isSuperAdmin
+    ? (updates.status || existing.status)
+    : isDetailsChanged
+    ? 'pending'
+    : existing.status;
+
+  if (updates.isDefault) {
+    methods.forEach((m) => {
+      if (m.userId === existing.userId) m.isDefault = false;
+    });
+  }
+
+  methods[idx] = {
+    ...existing,
+    ...updates,
+    status: nextStatus,
+  };
+
+  saveToStorage(STORAGE_KEYS.SAVED_PAYMENT_METHODS, methods);
+  notifyListeners();
+
+  return {
+    success: true,
+    message:
+      isDetailsChanged && !isSuperAdmin
+        ? 'পেমেন্ট মেথড আপডেট হয়েছে এবং পুনরায় অ্যাডমিন অনুমোদনের জন্য জমা হয়েছে।'
+        : 'পেমেন্ট মেথড সফলভাবে আপডেট হয়েছে।',
+  };
+}
+
+export function deleteSavedPaymentMethod(
+  id: string,
+  userId: string,
+  isSuperAdmin: boolean
+): { success: boolean; message: string } {
+  let methods = getSavedPaymentMethods();
+  const target = methods.find((m) => m.id === id);
+  if (!target) {
+    return { success: false, message: 'পেমেন্ট মেথড পাওয়া যায়নি।' };
+  }
+
+  if (!isSuperAdmin && target.userId !== userId) {
+    return { success: false, message: 'অননুমোদিত অ্যাক্সেস।' };
+  }
+
+  methods = methods.filter((m) => m.id !== id);
+  saveToStorage(STORAGE_KEYS.SAVED_PAYMENT_METHODS, methods);
+  notifyListeners();
+
+  return { success: true, message: 'পেমেন্ট মেথডটি সফলভাবে মুছে ফেলা হয়েছে।' };
+}
+
+export function setDefaultSavedPaymentMethod(
+  id: string,
+  userId: string
+): { success: boolean; message: string } {
+  const methods = getSavedPaymentMethods();
+  const target = methods.find((m) => m.id === id);
+  if (!target || target.userId !== userId) {
+    return { success: false, message: 'পেমেন্ট মেথড পাওয়া যায়নি।' };
+  }
+
+  methods.forEach((m) => {
+    if (m.userId === userId) {
+      m.isDefault = m.id === id;
+    }
+  });
+
+  saveToStorage(STORAGE_KEYS.SAVED_PAYMENT_METHODS, methods);
+  notifyListeners();
+  return { success: true, message: 'ডিফল্ট পেমেন্ট মেথড হিসেবে সেট করা হয়েছে।' };
+}
+
+export function approveSavedPaymentMethod(
+  id: string,
+  adminUser: User,
+  note?: string
+): { success: boolean; message: string } {
+  const methods = getSavedPaymentMethods();
+  const method = methods.find((m) => m.id === id);
+  if (!method) {
+    return { success: false, message: 'পেমেন্ট মেথড পাওয়া যায়নি।' };
+  }
+
+  method.status = 'approved';
+  method.reviewedAt = new Date().toISOString();
+  method.reviewedBy = adminUser.name;
+  method.adminNote = note || 'Admin verified account details and approved.';
+  method.rejectionReason = undefined;
+
+  saveToStorage(STORAGE_KEYS.SAVED_PAYMENT_METHODS, methods);
+
+  addAuditLog({
+    adminId: adminUser.id,
+    adminName: adminUser.name,
+    adminEmail: adminUser.email,
+    action: 'PAYMENT_METHOD_APPROVED',
+    targetType: 'system',
+    targetId: method.id,
+    targetName: `${method.userName} - ${method.method}`,
+    details: `Admin ${adminUser.name} approved ${method.method} payment method for ${method.userName} (${method.userRole}).`,
+  });
+
+  notifyListeners();
+  return {
+    success: true,
+    message: `${method.userName}-এর ${method.method} পেমেন্ট মেথডটি সফলভাবে অনুমোদন (Approved) করা হয়েছে!`,
+  };
+}
+
+export function rejectSavedPaymentMethod(
+  id: string,
+  adminUser: User,
+  reason: string
+): { success: boolean; message: string } {
+  const methods = getSavedPaymentMethods();
+  const method = methods.find((m) => m.id === id);
+  if (!method) {
+    return { success: false, message: 'পেমেন্ট মেথড পাওয়া যায়নি।' };
+  }
+
+  method.status = 'rejected';
+  method.reviewedAt = new Date().toISOString();
+  method.reviewedBy = adminUser.name;
+  method.rejectionReason = reason;
+
+  saveToStorage(STORAGE_KEYS.SAVED_PAYMENT_METHODS, methods);
+
+  addAuditLog({
+    adminId: adminUser.id,
+    adminName: adminUser.name,
+    adminEmail: adminUser.email,
+    action: 'PAYMENT_METHOD_REJECTED',
+    targetType: 'system',
+    targetId: method.id,
+    targetName: `${method.userName} - ${method.method}`,
+    reason: reason,
+    details: `Admin ${adminUser.name} rejected ${method.method} payment method for ${method.userName}. Reason: ${reason}`,
+  });
+
+  notifyListeners();
+  return {
+    success: true,
+    message: `${method.userName}-এর ${method.method} পেমেন্ট মেথডটি বাতিল (Rejected) করা হয়েছে।`,
+  };
+}
+
+export function getFinancialLedger(): FinancialLedgerEntry[] {
+  return loadFromStorage(STORAGE_KEYS.LEDGER, INITIAL_LEDGER);
+}
+
+export function getConversations(): Conversation[] {
+  return loadFromStorage(STORAGE_KEYS.CONVERSATIONS, INITIAL_CONVERSATIONS);
+}
+
+export function getMessages(conversationId?: string): LiveChatMessage[] {
+  const msgs = loadFromStorage<LiveChatMessage[]>(STORAGE_KEYS.MESSAGES, INITIAL_MESSAGES);
+  if (!conversationId) return msgs;
+  return msgs.filter((m) => m.conversationId === conversationId);
+}
+
+export function getAllAuditLogs(): AuditLog[] {
+  return loadFromStorage(STORAGE_KEYS.AUDIT_LOGS, INITIAL_AUDIT_LOGS);
+}
+
+export function addAuditLog(entry: Omit<AuditLog, 'id' | 'timestamp'>): void {
+  const logs = getAllAuditLogs();
+  const newLog: AuditLog = {
+    ...entry,
+    id: `aud_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+    timestamp: new Date().toISOString(),
+  };
+  logs.unshift(newLog);
+  saveToStorage(STORAGE_KEYS.AUDIT_LOGS, logs.slice(0, 500)); // retain last 500
+}
+
+// Click generation & tracking
+export function getAppOrigin(): string {
+  if (typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null') {
+    const origin = window.location.origin;
+    if (/^https?:\/\//i.test(origin)) {
+      return origin;
+    }
+  }
+  return 'https://ais-pre-4ud4o7hqpyznsyncvaifpj-890834148732.asia-east1.run.app';
+}
+
+export function sanitizeExternalUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  let normalized = trimmed;
+  if (normalized.startsWith('//')) {
+    normalized = `https:${normalized}`;
+  } else if (!/^(https?:\/\/|data:|mailto:|tel:|\/)/i.test(normalized)) {
+    normalized = `https://${normalized}`;
+  }
+  return normalized.replace(
+    /([0-9A-Za-z_])((?:sub1|sub2|sub3|sid|sid2|s1|s2|click_id|clickid|aff_sub|aff_sub2)=)/gi,
+    '$1&$2'
+  );
+}
+
+export function recordClick(params: {
+  offerId: string;
+  publisherId: string;
+  sub1?: string;
+  sub2?: string;
+  ip?: string;
+  country?: string;
+  device?: string;
+  trafficSource?: string;
+}): { clickId: string; trackingUrl: string } {
+  const offers = getAllOffers();
+  const smartlinks = getAllSmartlinks();
+  const users = getAllUsers();
+  const offer = offers.find((o) => o.id === params.offerId || o.offerCode === params.offerId);
+  const smartlink = smartlinks.find((s) => s.id === params.offerId || s.smartlinkCode === params.offerId);
+  const publisher = users.find((u) => u.id === params.publisherId);
+
+  const clickId = `clk_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 8)}`;
+  const now = new Date().toISOString();
+
+  const resolvedName = offer?.name || (smartlink ? `${smartlink.name} (${smartlink.smartlinkCode})` : 'Offer');
+
+  const newClick: TrackingClick = {
+    id: `clk_item_${Date.now()}`,
+    clickId,
+    offerId: params.offerId,
+    offerName: resolvedName,
+    publisherId: params.publisherId,
+    publisherName: publisher?.name || 'Publisher',
+    managerId: publisher?.assignedManagerId,
+    ip: params.ip || '103.205.132.89',
+    country: params.country || 'US',
+    device: params.device || 'Mobile / Android',
+    trafficSource: params.trafficSource || (smartlink ? 'Smartlink Dynamic Router' : 'Direct Link'),
+    sub1: params.sub1,
+    sub2: params.sub2,
+    timestamp: now,
+    isUnique: true,
+    converted: false,
+  };
+
+  const clicks = getAllClicks();
+  clicks.unshift(newClick);
+  saveToStorage(STORAGE_KEYS.CLICKS, clicks);
+
+  // Update offer counters
+  if (offer) {
+    offer.hits += 1;
+    offer.clicks += 1;
+    offer.uniqueClicks += 1;
+    offer.epc = offer.clicks > 0 ? Number((offer.revenue / offer.clicks).toFixed(2)) : 0;
+    saveToStorage(STORAGE_KEYS.OFFERS, offers);
+  }
+
+  // Update smartlink counters
+  if (smartlink) {
+    smartlink.totalClicks = (smartlink.totalClicks || 0) + 1;
+    saveToStorage(STORAGE_KEYS.SMARTLINKS, smartlinks);
+  }
+
+  notifyListeners();
+
+  const origin = getAppOrigin();
+  const trackingUrl = smartlink
+    ? `${origin}/go/${smartlink.smartlinkCode}?aff=${params.publisherId}&click_id=${clickId}`
+    : `${origin}/click?offer_id=${params.offerId}&pub_id=${params.publisherId}&click_id=${clickId}`;
+
+  return {
+    clickId,
+    trackingUrl,
+  };
+}
+
+// Postback processing with duplicate prevention (idempotency) and per-offer approval mode
+export function processPostback(params: {
+  clickId: string;
+  payout?: number;
+  txid?: string;
+  note?: string;
+}): { success: boolean; message: string; conversion?: Conversion } {
+  const clicks = getAllClicks();
+  const conversions = getAllConversions();
+  const offers = getAllOffers();
+  const users = getAllUsers();
+
+  const click = clicks.find((c) => c.clickId === params.clickId);
+  if (!click) {
+    return { success: false, message: `Error: Click ID '${params.clickId}' not found in tracking records.` };
+  }
+
+  // Idempotency check: prevent duplicate conversion on same click
+  const existing = conversions.find((cnv) => cnv.clickId === params.clickId);
+  if (existing) {
+    return {
+      success: false,
+      message: `Duplicate postback detected! Click ID '${params.clickId}' already converted with Status: ${existing.status.toUpperCase()} (TXID: ${existing.txid}).`,
+      conversion: existing,
+    };
+  }
+
+  const offer = offers.find((o) => o.id === click.offerId);
+  const publisher = users.find((u) => u.id === click.publisherId);
+  const finalPayout = params.payout ?? offer?.payout ?? 10.0;
+  const txid = params.txid || `TXN-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+
+  // Determine initial status based on offer approval mode
+  const approvalMode = offer?.approvalMode || 'instant';
+  let initialStatus: Conversion['status'] = 'approved';
+  let isAutoApproved = false;
+
+  if (approvalMode === 'instant') {
+    initialStatus = 'approved';
+    isAutoApproved = true;
+  } else if (approvalMode === 'manual') {
+    initialStatus = 'pending';
+  } else if (approvalMode === 'auto_period') {
+    initialStatus = 'pending';
+  }
+
+  const newConversion: Conversion = {
+    id: `cnv_${Date.now()}`,
+    clickId: click.clickId,
+    offerId: click.offerId,
+    offerName: click.offerName,
+    publisherId: click.publisherId,
+    publisherName: click.publisherName,
+    managerId: click.managerId,
+    payout: finalPayout,
+    currency: offer?.currency || 'USD',
+    status: initialStatus,
+    txid,
+    country: click.country,
+    ip: click.ip,
+    device: click.device,
+    trafficSource: click.trafficSource,
+    sub1: click.sub1,
+    timestamp: new Date().toISOString(),
+    approvedAt: initialStatus === 'approved' ? new Date().toISOString() : undefined,
+    isAutoApproved,
+    reviewReason: initialStatus === 'pending' ? (params.note || `Awaiting review per offer mode (${approvalMode})`) : undefined,
+  };
+
+  conversions.unshift(newConversion);
+  saveToStorage(STORAGE_KEYS.CONVERSIONS, conversions);
+
+  // Mark click as converted
+  click.converted = true;
+  saveToStorage(STORAGE_KEYS.CLICKS, clicks);
+
+  // Update offer stats
+  if (offer) {
+    offer.conversions += 1;
+    if (initialStatus === 'approved') {
+      offer.revenue += finalPayout;
+    }
+    offer.cr = Number(((offer.conversions / Math.max(offer.clicks, 1)) * 100).toFixed(2));
+    offer.epc = Number((offer.revenue / Math.max(offer.clicks, 1)).toFixed(2));
+    saveToStorage(STORAGE_KEYS.OFFERS, offers);
+  }
+
+  // Update publisher balance
+  if (publisher) {
+    if (initialStatus === 'approved') {
+      publisher.balance.total += finalPayout;
+      publisher.balance.available += finalPayout;
+
+      // Add to financial ledger
+      const ledger = getFinancialLedger();
+      ledger.unshift({
+        id: `led_cnv_${Date.now()}`,
+        publisherId: publisher.id,
+        publisherName: publisher.name,
+        type: 'credit_conversion',
+        amount: finalPayout,
+        balanceAfter: publisher.balance.available,
+        referenceId: newConversion.id,
+        description: `Approved conversion on ${offer?.name || 'Offer'} (TXID: ${txid})`,
+        timestamp: new Date().toISOString(),
+        performedBy: 'Postback Gateway (Auto)',
+      });
+      saveToStorage(STORAGE_KEYS.LEDGER, ledger);
+    } else {
+      publisher.balance.pending += finalPayout;
+    }
+    saveToStorage(STORAGE_KEYS.USERS, users);
+  }
+
+  notifyListeners();
+
+  return {
+    success: true,
+    message: `Conversion successfully registered! Status: ${initialStatus.toUpperCase()} (Payout: $${finalPayout.toFixed(2)} USD).`,
+    conversion: newConversion,
+  };
+}
+
+// Conversion review approval / rejection / pending review
+export function updateConversionStatus(
+  conversionId: string,
+  newStatus: 'approved' | 'rejected' | 'reversed' | 'pending',
+  adminUser: User,
+  reason: string
+): void {
+  const conversions = getAllConversions();
+  const conversion = conversions.find((c) => c.id === conversionId);
+  if (!conversion) return;
+
+  const users = getAllUsers();
+  const publisher = users.find((u) => u.id === conversion.publisherId);
+
+  // Enforce strict role & referral-ownership access control:
+  // - Super Admin controls all conversions (including Admin-referred / unassigned users)
+  // - Manager can ONLY approve/reject/pending conversions of publishers referred by / assigned to THAT manager
+  // - Publishers cannot review conversions
+  if (adminUser.role === 'publisher') {
+    return;
+  }
+  if (adminUser.role === 'manager') {
+    const isManagerTeamPublisher = Boolean(
+      publisher &&
+        publisher.role === 'publisher' &&
+        publisher.id !== adminUser.id &&
+        (publisher.assignedManagerId === adminUser.id ||
+          publisher.referredByManagerId === adminUser.id)
+    );
+    if (!isManagerTeamPublisher) {
+      return;
+    }
+  }
+
+  const previousStatus = conversion.status;
+  if (previousStatus === newStatus) return;
+
+  conversion.status = newStatus;
+  conversion.reviewReason = reason;
+  if (newStatus === 'approved') {
+    conversion.approvedAt = new Date().toISOString();
+  } else if (newStatus === 'pending') {
+    conversion.approvedAt = undefined;
+  }
+  saveToStorage(STORAGE_KEYS.CONVERSIONS, conversions);
+
+  // Update balances & ledger
+  const offers = getAllOffers();
+  const offer = offers.find((o) => o.id === conversion.offerId);
+  const reviewerLabel =
+    adminUser.role === 'manager' ? `Manager (${adminUser.name})` : 'Admin';
+
+  if (publisher) {
+    // 1. Transitioning to APPROVED
+    if (newStatus === 'approved') {
+      if (previousStatus === 'pending') {
+        publisher.balance.pending = Math.max(0, publisher.balance.pending - conversion.payout);
+      }
+      publisher.balance.total += conversion.payout;
+      publisher.balance.available += conversion.payout;
+      if (offer) offer.revenue += conversion.payout;
+
+      const ledger = getFinancialLedger();
+      ledger.unshift({
+        id: `led_appr_${Date.now()}`,
+        publisherId: publisher.id,
+        publisherName: publisher.name,
+        type: 'credit_conversion',
+        amount: conversion.payout,
+        balanceAfter: publisher.balance.available,
+        referenceId: conversion.id,
+        description: `Manual approval by ${reviewerLabel}: ${conversion.offerName}`,
+        timestamp: new Date().toISOString(),
+        adminReason: reason,
+        performedBy: adminUser.name,
+      });
+      saveToStorage(STORAGE_KEYS.LEDGER, ledger);
+    }
+    // 2. Transitioning to PENDING (Pending Review)
+    else if (newStatus === 'pending') {
+      if (previousStatus === 'approved') {
+        publisher.balance.total = Math.max(0, publisher.balance.total - conversion.payout);
+        publisher.balance.available = Math.max(0, publisher.balance.available - conversion.payout);
+        if (offer) offer.revenue = Math.max(0, offer.revenue - conversion.payout);
+
+        const ledger = getFinancialLedger();
+        ledger.unshift({
+          id: `led_pen_${Date.now()}`,
+          publisherId: publisher.id,
+          publisherName: publisher.name,
+          type: 'balance_adjustment',
+          amount: -conversion.payout,
+          balanceAfter: publisher.balance.available,
+          referenceId: conversion.id,
+          description: `Conversion moved from Approved to Pending Review: ${reason}`,
+          timestamp: new Date().toISOString(),
+          adminReason: reason,
+          performedBy: adminUser.name,
+        });
+        saveToStorage(STORAGE_KEYS.LEDGER, ledger);
+      }
+      publisher.balance.pending += conversion.payout;
+    }
+    // 3. Transitioning to REJECTED
+    else if (newStatus === 'rejected') {
+      if (previousStatus === 'pending') {
+        publisher.balance.pending = Math.max(0, publisher.balance.pending - conversion.payout);
+      } else if (previousStatus === 'approved') {
+        publisher.balance.total = Math.max(0, publisher.balance.total - conversion.payout);
+        publisher.balance.available = Math.max(0, publisher.balance.available - conversion.payout);
+        if (offer) offer.revenue = Math.max(0, offer.revenue - conversion.payout);
+
+        const ledger = getFinancialLedger();
+        ledger.unshift({
+          id: `led_rej_${Date.now()}`,
+          publisherId: publisher.id,
+          publisherName: publisher.name,
+          type: 'balance_adjustment',
+          amount: -conversion.payout,
+          balanceAfter: publisher.balance.available,
+          referenceId: conversion.id,
+          description: `Conversion rejected by Admin: ${reason}`,
+          timestamp: new Date().toISOString(),
+          adminReason: reason,
+          performedBy: adminUser.name,
+        });
+        saveToStorage(STORAGE_KEYS.LEDGER, ledger);
+      }
+    }
+    // 4. Transitioning to REVERSED (Chargeback)
+    else if (newStatus === 'reversed') {
+      if (previousStatus === 'approved') {
+        publisher.balance.total = Math.max(0, publisher.balance.total - conversion.payout);
+        publisher.balance.available = Math.max(0, publisher.balance.available - conversion.payout);
+        if (offer) offer.revenue = Math.max(0, offer.revenue - conversion.payout);
+
+        const ledger = getFinancialLedger();
+        ledger.unshift({
+          id: `led_rev_${Date.now()}`,
+          publisherId: publisher.id,
+          publisherName: publisher.name,
+          type: 'balance_adjustment',
+          amount: -conversion.payout,
+          balanceAfter: publisher.balance.available,
+          referenceId: conversion.id,
+          description: `Reversal of conversion ${conversion.id}: ${reason}`,
+          timestamp: new Date().toISOString(),
+          adminReason: reason,
+          performedBy: adminUser.name,
+        });
+        saveToStorage(STORAGE_KEYS.LEDGER, ledger);
+      }
+    }
+
+    saveToStorage(STORAGE_KEYS.USERS, users);
+    if (offer) saveToStorage(STORAGE_KEYS.OFFERS, offers);
+  }
+
+  addAuditLog({
+    adminId: adminUser.id,
+    adminName: adminUser.name,
+    adminEmail: adminUser.email,
+    action: `CONVERSION_${newStatus.toUpperCase()}`,
+    targetType: 'conversion',
+    targetId: conversion.id,
+    targetName: conversion.offerName,
+    reason: reason,
+    details: `Status changed from ${previousStatus} to ${newStatus}. Payout: $${conversion.payout}`,
+  });
+
+  notifyListeners();
+}
+
+// Payment request workflow with strict available balance reservation & admin commission deduction
+export function createPaymentRequest(params: {
+  publisherId: string;
+  amount: number;
+  paymentMethod: PaymentMethod;
+  accountDetails: string;
+  bankDetails?: BankAccountDetails;
+  saveMethodForFuture?: boolean;
+  savedAccountTitle?: string;
+  mobileAccountType?: 'Personal' | 'Merchant' | 'Agent';
+  mobileNumber?: string;
+  cryptoAddress?: string;
+  wireDetails?: string;
+}): { success: boolean; message: string; request?: PaymentRequest } {
+  const users = getAllUsers();
+  const settings = getPlatformSettings();
+  const user = users.find((u) => u.id === params.publisherId);
+
+  if (!user) {
+    return { success: false, message: 'User account not found.' };
+  }
+
+  if (params.amount < settings.minWithdrawalUSD) {
+    return {
+      success: false,
+      message: `Minimum withdrawal amount is $${settings.minWithdrawalUSD.toFixed(2)} USD.`,
+    };
+  }
+
+  if (user.balance.available < params.amount) {
+    return {
+      success: false,
+      message: `পর্যাপ্ত ব্যালেন্স নেই! আপনার অ্যাকাউন্টে আছে $${user.balance.available.toFixed(2)} USD, কিন্তু রিকোয়েস্ট করেছেন $${params.amount.toFixed(2)} USD। (Insufficient available balance!)`,
+    };
+  }
+
+  // Calculate Admin Commission (0% for admin self-withdrawal, default 5% for publishers/managers)
+  const isAdmin = user.role === 'super_admin';
+  const commissionRate = isAdmin ? 0 : getAdminCommissionRate();
+  const fee = isAdmin ? 0 : Number(((params.amount * commissionRate) / 100).toFixed(2));
+  const netAmount = Number((params.amount - fee).toFixed(2));
+  const bdtExchangeRate = settings.bdtExchangeRate || 122.5;
+  const bdtAmount = Number((netAmount * bdtExchangeRate).toFixed(2));
+
+  // Reserve the balance immediately from user's OWN account
+  user.balance.available = Number((user.balance.available - params.amount).toFixed(2));
+  saveToStorage(STORAGE_KEYS.USERS, users);
+
+  const payments = getPaymentRequests();
+  const newReq: PaymentRequest = {
+    id: `pay_req_${Date.now()}`,
+    publisherId: user.id,
+    publisherName: user.name,
+    userRole: user.role === 'super_admin' ? 'super_admin' : user.role === 'manager' ? 'manager' : 'publisher',
+    amount: params.amount,
+    currency: 'USD',
+    paymentMethod: params.paymentMethod,
+    accountDetails: params.accountDetails,
+    bankDetails: params.bankDetails,
+    bdtAmount,
+    bdtExchangeRate,
+    status: 'pending',
+    requestedAt: new Date().toISOString(),
+    fee,
+    adminCommissionRate: commissionRate,
+    netAmount,
+  };
+  payments.unshift(newReq);
+  saveToStorage(STORAGE_KEYS.PAYMENTS, payments);
+
+  // Financial ledger entry for reserved balance
+  const ledger = getFinancialLedger();
+  ledger.unshift({
+    id: `led_req_${Date.now()}`,
+    publisherId: user.id,
+    publisherName: user.name,
+    type: 'reserve_withdrawal',
+    amount: -params.amount,
+    balanceAfter: user.balance.available,
+    referenceId: newReq.id,
+    description: `Reserved for ${params.paymentMethod} withdrawal (${params.accountDetails}) • Net: $${netAmount.toFixed(2)} USD (≈ ৳${bdtAmount.toLocaleString()} BDT)`,
+    timestamp: new Date().toISOString(),
+    performedBy: user.name,
+  });
+  saveToStorage(STORAGE_KEYS.LEDGER, ledger);
+
+  // Optional: Auto-save payment method for future withdrawals
+  if (params.saveMethodForFuture) {
+    const userSaved = getSavedPaymentMethodsByUser(user.id);
+    const alreadySaved = userSaved.some(
+      (m) => m.method === params.paymentMethod && m.accountDetails === params.accountDetails
+    );
+    if (!alreadySaved) {
+      addSavedPaymentMethod({
+        userId: user.id,
+        userName: user.name,
+        userRole: user.role,
+        method: params.paymentMethod,
+        accountTitle: params.savedAccountTitle || `${params.paymentMethod} Account`,
+        accountDetails: params.accountDetails,
+        mobileAccountType: params.mobileAccountType,
+        mobileNumber: params.mobileNumber,
+        bankDetails: params.bankDetails,
+        cryptoAddress: params.cryptoAddress,
+        wireDetails: params.wireDetails,
+        isDefault: userSaved.length === 0,
+      });
+    }
+  }
+
+  notifyListeners();
+
+  return {
+    success: true,
+    message: `Withdrawal request for $${params.amount.toFixed(2)} USD (≈ ৳${bdtAmount.toLocaleString()} BDT) submitted! Admin commission (${commissionRate}%: $${fee.toFixed(2)}) reserved.`,
+    request: newReq,
+  };
+}
+
+export interface AdminCommissionStats {
+  commissionRate: number;
+  totalEarnedCommission: number;
+  pendingCommission: number;
+  totalGrossWithdrawals: number;
+  totalNetPaidOut: number;
+  paidWithdrawalsCount: number;
+  pendingWithdrawalsCount: number;
+}
+
+export function getAdminCommissionStats(): AdminCommissionStats {
+  const rate = getAdminCommissionRate();
+  const payments = getPaymentRequests();
+
+  const paidPayments = payments.filter((p) => p.status === 'paid');
+  const pendingPayments = payments.filter((p) => p.status === 'pending' || p.status === 'approved');
+
+  const totalEarnedCommission = paidPayments.reduce((sum, p) => sum + (p.fee || 0), 0);
+  const pendingCommission = pendingPayments.reduce((sum, p) => sum + (p.fee || 0), 0);
+  const totalGrossWithdrawals = paidPayments.reduce((sum, p) => sum + p.amount, 0);
+  const totalNetPaidOut = paidPayments.reduce(
+    (sum, p) => sum + (p.netAmount ?? (p.amount - (p.fee || 0))),
+    0
+  );
+
+  return {
+    commissionRate: rate,
+    totalEarnedCommission: Number(totalEarnedCommission.toFixed(2)),
+    pendingCommission: Number(pendingCommission.toFixed(2)),
+    totalGrossWithdrawals: Number(totalGrossWithdrawals.toFixed(2)),
+    totalNetPaidOut: Number(totalNetPaidOut.toFixed(2)),
+    paidWithdrawalsCount: paidPayments.length,
+    pendingWithdrawalsCount: pendingPayments.length,
+  };
+}
+
+export function markPaymentPaid(
+  paymentId: string,
+  trxId: string,
+  adminUser: User,
+  note?: string,
+  channel?: string,
+  exchangeRate?: number
+): void {
+  const payments = getPaymentRequests();
+  const req = payments.find((p) => p.id === paymentId);
+  if (!req) return;
+
+  const settings = getPlatformSettings();
+  const bdtRate = exchangeRate || req.bdtExchangeRate || settings.bdtExchangeRate || 122.5;
+  const netUSD = req.netAmount ?? (req.amount - (req.fee || 0));
+  const bdtAmount = Number((netUSD * bdtRate).toFixed(2));
+  const finalGateway = (channel as PaymentMethod) || req.paymentMethod;
+
+  req.status = 'paid';
+  req.trxId = trxId;
+  req.processedAt = new Date().toISOString();
+  req.adminNote = note;
+  req.disbursedBy = adminUser.name;
+  req.bdtExchangeRate = bdtRate;
+  req.bdtAmount = bdtAmount;
+  req.paymentMethod = finalGateway;
+  saveToStorage(STORAGE_KEYS.PAYMENTS, payments);
+
+  const users = getAllUsers();
+  const publisher = users.find((u) => u.id === req.publisherId);
+  if (publisher) {
+    publisher.balance.paid = Number((publisher.balance.paid + req.amount).toFixed(2));
+
+    // Credit admin commission profit to Admin's own account when affiliate payout is marked paid
+    if (req.fee && req.fee > 0 && req.userRole !== 'super_admin') {
+      const adminUserObj = users.find((u) => u.id === adminUser.id || u.role === 'super_admin');
+      if (adminUserObj) {
+        adminUserObj.balance.available = Number((adminUserObj.balance.available + req.fee).toFixed(2));
+        adminUserObj.balance.total = Number((adminUserObj.balance.total + req.fee).toFixed(2));
+      }
+    }
+
+    saveToStorage(STORAGE_KEYS.USERS, users);
+
+    const ledger = getFinancialLedger();
+    ledger.unshift({
+      id: `led_paid_${Date.now()}`,
+      publisherId: publisher.id,
+      publisherName: publisher.name,
+      type: 'debit_withdrawal',
+      amount: -req.amount,
+      balanceAfter: publisher.balance.available,
+      referenceId: req.id,
+      description: `Completed ${finalGateway} payout: $${netUSD.toFixed(2)} USD (≈ ৳${bdtAmount.toLocaleString()} BDT) • TrxID: ${trxId}`,
+      timestamp: new Date().toISOString(),
+      performedBy: adminUser.name,
+      adminReason: note,
+    });
+    saveToStorage(STORAGE_KEYS.LEDGER, ledger);
+  }
+
+  addAuditLog({
+    adminId: adminUser.id,
+    adminName: adminUser.name,
+    adminEmail: adminUser.email,
+    action: 'PAYMENT_MARKED_PAID',
+    targetType: 'payment',
+    targetId: req.id,
+    targetName: `${req.publisherName} ($${req.amount.toFixed(2)})`,
+    reason: note || 'Disbursed through official channel.',
+    details: `Payment method: ${finalGateway}, TrxID: ${trxId}, Net: $${netUSD.toFixed(2)} USD (৳${bdtAmount.toLocaleString()} BDT)`,
+  });
+
+  notifyListeners();
+}
+
+// Admin Direct Disbursal to any User or Manager - Guarded against unauthorized deduction
+export function adminDirectDisbursePayment(params: {
+  recipientId: string;
+  amount: number;
+  paymentMethod: PaymentMethod;
+  accountDetails: string;
+  bankDetails?: BankAccountDetails;
+  trxId: string;
+  adminNote?: string;
+  customBdtRate?: number;
+  adminUser: User;
+}): { success: boolean; message: string; request?: PaymentRequest } {
+  return {
+    success: false,
+    message: 'অ্যাডমিন ম্যানেজার বা ইউজারের অ্যাকাউন্ট থেকে টাকা তুলতে পারবেন না। যার যার অ্যাকাউন্ট থেকে সে নিজে উইথড্রয়াল সাবমিট করবে এবং অ্যাডমিন তা অনুমোদন করবেন।',
+  };
+}
+
+export function rejectPaymentRequest(
+  paymentId: string,
+  reason: string,
+  adminUser: User
+): void {
+  const payments = getPaymentRequests();
+  const req = payments.find((p) => p.id === paymentId);
+  if (!req) return;
+
+  req.status = 'rejected';
+  req.rejectionReason = reason;
+  req.processedAt = new Date().toISOString();
+  saveToStorage(STORAGE_KEYS.PAYMENTS, payments);
+
+  // Restore the reserved balance back to Available Balance
+  const users = getAllUsers();
+  const publisher = users.find((u) => u.id === req.publisherId);
+  if (publisher) {
+    publisher.balance.available += req.amount;
+    saveToStorage(STORAGE_KEYS.USERS, users);
+
+    const ledger = getFinancialLedger();
+    ledger.unshift({
+      id: `led_ref_${Date.now()}`,
+      publisherId: publisher.id,
+      publisherName: publisher.name,
+      type: 'refund_rejected_withdrawal',
+      amount: req.amount,
+      balanceAfter: publisher.balance.available,
+      referenceId: req.id,
+      description: `Refunded reserved balance for rejected payment (${reason})`,
+      timestamp: new Date().toISOString(),
+      performedBy: adminUser.name,
+    });
+    saveToStorage(STORAGE_KEYS.LEDGER, ledger);
+  }
+
+  addAuditLog({
+    adminId: adminUser.id,
+    adminName: adminUser.name,
+    adminEmail: adminUser.email,
+    action: 'PAYMENT_REJECTED',
+    targetType: 'payment',
+    targetId: req.id,
+    targetName: `${req.publisherName} ($${req.amount.toFixed(2)})`,
+    reason: reason,
+    details: `Withdrawal request rejected and reserved balance refunded.`,
+  });
+
+  notifyListeners();
+}
+
+// Live Chat messaging
+export function sendChatMessage(params: {
+  conversationId: string;
+  senderId: string;
+  recipientId: string;
+  text: string;
+  attachmentName?: string;
+  attachmentUrl?: string;
+}): LiveChatMessage {
+  const users = getAllUsers();
+  const sender = users.find((u) => u.id === params.senderId);
+  const now = new Date().toISOString();
+
+  const isSenderAdmin = sender?.role === 'super_admin' || params.senderId === 'user_admin';
+  const resolvedName = isSenderAdmin ? 'MD Azizul Pramanik' : (sender?.name || 'User');
+  const resolvedRole = isSenderAdmin ? 'super_admin' : (sender?.role || 'publisher');
+
+  const newMsg: LiveChatMessage = {
+    id: `msg_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+    conversationId: params.conversationId,
+    senderId: params.senderId,
+    senderName: resolvedName,
+    senderRole: resolvedRole,
+    recipientId: params.recipientId,
+    text: params.text,
+    attachmentName: params.attachmentName,
+    attachmentUrl: params.attachmentUrl,
+    timestamp: now,
+    isRead: false,
+  };
+
+  const messages = getMessages();
+  messages.push(newMsg);
+  saveToStorage(STORAGE_KEYS.MESSAGES, messages);
+
+  // Update conversation
+  const convos = getConversations();
+  const conv = convos.find((c) => c.id === params.conversationId);
+  if (conv) {
+    conv.lastMessage = params.text;
+    conv.lastMessageTimestamp = now;
+    conv.unreadCount[params.recipientId] = (conv.unreadCount[params.recipientId] || 0) + 1;
+    saveToStorage(STORAGE_KEYS.CONVERSATIONS, convos);
+  }
+
+  notifyListeners();
+  return newMsg;
+}
+
+export function getOrCreateConversation(user1Id: string, user2Id: string): Conversation {
+  const convos = getConversations();
+  let conv = convos.find(
+    (c) => c.participants.includes(user1Id) && c.participants.includes(user2Id)
+  );
+
+  if (!conv) {
+    const users = getAllUsers();
+    const u1 = users.find((u) => u.id === user1Id);
+    const u2 = users.find((u) => u.id === user2Id);
+
+    conv = {
+      id: `conv_${user1Id}_${user2Id}`,
+      participants: [user1Id, user2Id],
+      participantMeta: {
+        [user1Id]: {
+          name: u1?.name || 'User',
+          role: u1?.role || 'publisher',
+          avatar: u1?.avatar || '',
+          email: u1?.email || '',
+        },
+        [user2Id]: {
+          name: u2?.name || 'User',
+          role: u2?.role || 'publisher',
+          avatar: u2?.avatar || '',
+          email: u2?.email || '',
+        },
+      },
+      lastMessage: 'Conversation started',
+      lastMessageTimestamp: new Date().toISOString(),
+      unreadCount: { [user1Id]: 0, [user2Id]: 0 },
+    };
+    convos.unshift(conv);
+    saveToStorage(STORAGE_KEYS.CONVERSATIONS, convos);
+    notifyListeners();
+  }
+
+  return conv;
+}
+
+// Reset all store data back to demo defaults
+export function resetStoreToDefaults(): void {
+  localStorage.removeItem(STORAGE_KEYS.USERS);
+  localStorage.removeItem(STORAGE_KEYS.CURRENT_USER_ID);
+  localStorage.removeItem(STORAGE_KEYS.MANAGERS);
+  localStorage.removeItem(STORAGE_KEYS.OFFERS);
+  localStorage.removeItem(STORAGE_KEYS.CLICKS);
+  localStorage.removeItem(STORAGE_KEYS.CONVERSIONS);
+  localStorage.removeItem(STORAGE_KEYS.PAYMENTS);
+  localStorage.removeItem(STORAGE_KEYS.SAVED_PAYMENT_METHODS);
+  localStorage.removeItem(STORAGE_KEYS.LEDGER);
+  localStorage.removeItem(STORAGE_KEYS.CONVERSATIONS);
+  localStorage.removeItem(STORAGE_KEYS.MESSAGES);
+  localStorage.removeItem(STORAGE_KEYS.AUDIT_LOGS);
+  localStorage.removeItem(STORAGE_KEYS.SETTINGS);
+  localStorage.removeItem(STORAGE_KEYS.INVOICES);
+  localStorage.removeItem(STORAGE_KEYS.SMARTLINKS);
+  localStorage.removeItem(STORAGE_KEYS.DELETED_SMARTLINKS);
+  localStorage.removeItem(STORAGE_KEYS.DELETED_OFFERS);
+  localStorage.removeItem(STORAGE_KEYS.DELETED_USERS);
+  localStorage.removeItem(STORAGE_KEYS.DELETED_MANAGERS);
+  notifyListeners();
+}
+
+export function getAllInvoices(): Invoice[] {
+  return loadFromStorage(STORAGE_KEYS.INVOICES, INITIAL_INVOICES);
+}
+
+export function createInvoice(invoice: Omit<Invoice, 'id' | 'createdAt'>): { success: boolean; message: string } {
+  const invoices = getAllInvoices();
+  const newInvoice: Invoice = {
+    ...invoice,
+    id: `inv_${Date.now()}`,
+    createdAt: new Date().toISOString(),
+  };
+  invoices.unshift(newInvoice);
+  saveToStorage(STORAGE_KEYS.INVOICES, invoices);
+  notifyListeners();
+  return { success: true, message: 'Invoice created successfully.' };
+}
+
+export function generateMonthlyInvoices(periodStart: string, periodEnd: string): { success: boolean; message: string } {
+  const users = getAllUsers();
+  const conversions = getAllConversions();
+  const invoices = getAllInvoices();
+  let generatedCount = 0;
+
+  users.forEach((user) => {
+    // Skip if invoice already exists for this user and period
+    const exists = invoices.some(i => i.userId === user.id && i.periodStart === periodStart);
+    if (exists) return;
+
+    // Calculate total earnings for user in this period
+    const earnings = conversions
+      .filter(c => c.publisherId === user.id && c.status === 'approved' && c.timestamp >= periodStart && c.timestamp <= periodEnd)
+      .reduce((sum, c) => sum + c.payout, 0);
+
+    if (earnings > 0) {
+      createInvoice({
+        userId: user.id,
+        userName: user.name,
+        amount: Number(earnings.toFixed(2)),
+        currency: 'USD',
+        periodStart: periodStart,
+        periodEnd: periodEnd,
+        status: 'pending'
+      });
+      generatedCount++;
+    }
+  });
+
+  return { success: true, message: `Successfully generated ${generatedCount} invoices.` };
+}
+
+export function approveInvoice(invoiceId: string, adminUser: User): { success: boolean; message: string } {
+  const invoices = getAllInvoices();
+  const index = invoices.findIndex((i) => i.id === invoiceId);
+  if (index === -1) return { success: false, message: 'Invoice not found.' };
+  
+  invoices[index] = {
+    ...invoices[index],
+    status: 'approved',
+    approvedAt: new Date().toISOString(),
+  };
+  saveToStorage(STORAGE_KEYS.INVOICES, invoices);
+  
+  addAuditLog({
+      adminId: adminUser.id,
+      adminName: adminUser.name,
+      adminEmail: adminUser.email,
+      action: 'INVOICE_APPROVED',
+      targetType: 'payment',
+      targetId: invoiceId,
+      details: `Invoice ${invoiceId} approved for user ${invoices[index].userId}`,
+  });
+  
+  notifyListeners();
+  return { success: true, message: 'Invoice approved successfully.' };
+}
+
+export function deleteInvoice(invoiceId: string, adminUser: User): { success: boolean; message: string } {
+  // Use the key defined in STORAGE_KEYS
+  const key = STORAGE_KEYS.INVOICES;
+  let invoices = loadFromStorage<Invoice[]>(key, []);
+  
+  const newInvoices = invoices.filter((i) => i.id !== invoiceId);
+  saveToStorage(key, newInvoices);
+  
+  addAuditLog({
+      adminId: adminUser.id,
+      adminName: adminUser.name,
+      adminEmail: adminUser.email,
+      action: 'INVOICE_DELETED',
+      targetType: 'payment',
+      targetId: invoiceId,
+      details: `Invoice ${invoiceId} deleted`,
+  });
+  
+  notifyListeners();
+  return { success: true, message: 'Invoice deleted successfully.' };
+}
+
+export function deleteAllInvoices(adminUser: User): { success: boolean; message: string } {
+  localStorage.removeItem(STORAGE_KEYS.INVOICES);
+  
+  addAuditLog({
+      adminId: adminUser.id,
+      adminName: adminUser.name,
+      adminEmail: adminUser.email,
+      action: 'ALL_INVOICES_DELETED',
+      targetType: 'payment',
+      targetId: 'all',
+      details: `All invoices deleted`,
+  });
+  
+  notifyListeners();
+  return { success: true, message: 'All invoices deleted successfully.' };
+}
+
+export function getAllSmartlinks(): Smartlink[] {
+  const deletedIds = new Set(loadFromStorage<string[]>(STORAGE_KEYS.DELETED_SMARTLINKS, []));
+  const stored = loadFromStorage<Smartlink[]>(STORAGE_KEYS.SMARTLINKS, INITIAL_SMARTLINKS);
+  let hasChanged = false;
+  const filtered = stored.filter((sl) => !deletedIds.has(sl.id));
+  if (filtered.length !== stored.length) hasChanged = true;
+
+  filtered.forEach((sl) => {
+    if (sl.requiresApplication !== true) {
+      sl.requiresApplication = true;
+      hasChanged = true;
+    }
+  });
+
+  if (hasChanged) {
+    saveToStorage(STORAGE_KEYS.SMARTLINKS, filtered);
+  }
+  return filtered;
+}
+
+export function getSmartlinkById(id: string): Smartlink | undefined {
+  return getAllSmartlinks().find((sl) => sl.id === id);
+}
+
+export function saveSmartlink(
+  smartlinkData: Partial<Smartlink> & { name: string; vertical: string },
+  adminUser: User
+): { success: boolean; smartlink?: Smartlink; message: string } {
+  const list = getAllSmartlinks();
+  const cleanedExternalUrl = smartlinkData.externalBaseUrl
+    ? sanitizeExternalUrl(smartlinkData.externalBaseUrl)
+    : undefined;
+  let updated: Smartlink;
+
+  if (smartlinkData.id) {
+    const idx = list.findIndex((s) => s.id === smartlinkData.id);
+    if (idx !== -1) {
+      updated = {
+        ...list[idx],
+        ...smartlinkData,
+        requiresApplication: true,
+        externalBaseUrl: cleanedExternalUrl,
+      };
+      list[idx] = updated;
+    } else {
+      return { success: false, message: 'Smartlink not found.' };
+    }
+  } else {
+    const code = smartlinkData.smartlinkCode && smartlinkData.smartlinkCode.trim().length > 0
+      ? smartlinkData.smartlinkCode.trim().toUpperCase()
+      : `SL-${smartlinkData.vertical.substring(0, 3).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`;
+
+    const origin = getAppOrigin();
+
+    updated = {
+      id: `sl_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+      smartlinkCode: code,
+      name: smartlinkData.name.trim(),
+      vertical: smartlinkData.vertical,
+      payoutModel: smartlinkData.payoutModel || 'CPA / CPL',
+      targetGeos: smartlinkData.targetGeos && smartlinkData.targetGeos.length > 0 ? smartlinkData.targetGeos : ['ALL'],
+      allowedDevices: smartlinkData.allowedDevices && smartlinkData.allowedDevices.length > 0 ? smartlinkData.allowedDevices : ['Windows', 'Android', 'iPhone', 'iPad', 'MacOS'],
+      allowedTraffic: smartlinkData.allowedTraffic && smartlinkData.allowedTraffic.length > 0 ? smartlinkData.allowedTraffic : ['Social', 'Search', 'Native', 'Email'],
+      restrictedTraffic: smartlinkData.restrictedTraffic && smartlinkData.restrictedTraffic.length > 0 ? smartlinkData.restrictedTraffic : ['Bot / Fraud', 'Incent'],
+      fallbackUrl: smartlinkData.fallbackUrl || `${origin}/offers`,
+      epc: smartlinkData.epc ?? 0.35,
+      cr: smartlinkData.cr ?? 6.2,
+      activeOfferCount: smartlinkData.activeOfferCount ?? 15,
+      status: smartlinkData.status || 'active',
+      requiresApplication: true,
+      description: smartlinkData.description || 'AI smartlink dynamic traffic router.',
+      termsAndConditions: smartlinkData.termsAndConditions || 'Comply with platform advertising standards.',
+      trackingUrlTemplate: smartlinkData.trackingUrlTemplate || `${origin}/go/${code}?aff={pub_id}&sub1={sub1}&sub2={sub2}`,
+      image: smartlinkData.image || 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=600&auto=format&fit=crop&q=80',
+      externalBaseUrl: cleanedExternalUrl,
+      createdAt: new Date().toISOString(),
+      totalClicks: smartlinkData.totalClicks ?? 0,
+      totalConversions: smartlinkData.totalConversions ?? 0,
+      totalRevenue: smartlinkData.totalRevenue ?? 0,
+    };
+    list.unshift(updated);
+  }
+
+  saveToStorage(STORAGE_KEYS.SMARTLINKS, list);
+
+  addAuditLog({
+    adminId: adminUser.id,
+    adminName: adminUser.name,
+    adminEmail: adminUser.email,
+    action: smartlinkData.id ? 'SMARTLINK_UPDATED' : 'SMARTLINK_CREATED',
+    targetType: 'offer',
+    targetId: updated.id,
+    targetName: updated.name,
+    details: `${updated.name} (${updated.smartlinkCode}) ${smartlinkData.id ? 'updated' : 'created'} by ${adminUser.name}`,
+  });
+
+  notifyListeners();
+  void syncConfigToServer();
+  return {
+    success: true,
+    smartlink: updated,
+    message: `Smartlink ${smartlinkData.id ? 'updated' : 'created'} successfully!`,
+  };
+}
+
+export function deleteSmartlink(smartlinkId: string, adminUser: User): { success: boolean; message: string } {
+  const list = getAllSmartlinks();
+  const sl = list.find((s) => s.id === smartlinkId);
+  if (!sl) return { success: false, message: 'Smartlink not found.' };
+
+  const remaining = list.filter((s) => s.id !== smartlinkId);
+  saveToStorage(STORAGE_KEYS.SMARTLINKS, remaining);
+
+  const deletedIds = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_SMARTLINKS, []);
+  if (!deletedIds.includes(smartlinkId)) {
+    deletedIds.push(smartlinkId);
+    saveToStorage(STORAGE_KEYS.DELETED_SMARTLINKS, deletedIds);
+  }
+
+  const users = getAllUsers();
+  let usersUpdated = false;
+  users.forEach((u) => {
+    if (u.approvedSmartlinks?.includes(smartlinkId)) {
+      u.approvedSmartlinks = u.approvedSmartlinks.filter((id) => id !== smartlinkId);
+      usersUpdated = true;
+    }
+    if (u.pendingSmartlinks?.some((r) => r.smartlinkId === smartlinkId)) {
+      u.pendingSmartlinks = u.pendingSmartlinks.filter((r) => r.smartlinkId !== smartlinkId);
+      usersUpdated = true;
+    }
+  });
+  if (usersUpdated) {
+    saveToStorage(STORAGE_KEYS.USERS, users);
+  }
+
+  addAuditLog({
+    adminId: adminUser.id,
+    adminName: adminUser.name,
+    adminEmail: adminUser.email,
+    action: 'SMARTLINK_DELETED',
+    targetType: 'offer',
+    targetId: smartlinkId,
+    targetName: sl.name,
+    details: `Smartlink ${sl.name} (${sl.smartlinkCode}) deleted by ${adminUser.name}`,
+  });
+
+  notifyListeners();
+  void syncConfigToServer();
+  return { success: true, message: 'Smartlink deleted successfully.' };
+}
+
+export async function syncConfigToServer(): Promise<void> {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
+  try {
+    const smartlinks = getAllSmartlinks();
+    const offers = getAllOffers();
+    const settings = getPlatformSettings();
+    const users = getAllUsers().map((u) => ({
+      id: u.id,
+      name: u.name,
+      role: u.role,
+      assignedManagerId: u.assignedManagerId,
+    }));
+    await fetch('/api/sync/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        smartlinks,
+        offers,
+        users,
+        autoDailyMidnightReset: settings.autoDailyMidnightReset !== false,
+      }),
+    });
+  } catch {
+    // Ignore offline / transient network failures
+  }
+}
+
+export async function pullServerEvents(): Promise<void> {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
+  try {
+    checkDailyResetAsiaDhaka();
+    const res = await fetch('/api/sync/events');
+    if (!res.ok) return;
+    const payload = await res.json();
+    if (!payload?.success) return;
+
+    const serverClicks: TrackingClick[] = Array.isArray(payload.clicks) ? payload.clicks : [];
+    const serverConversions: Conversion[] = Array.isArray(payload.conversions) ? payload.conversions : [];
+
+    let changed = false;
+
+    // 1. Merge new server-recorded clicks
+    const localClicks = getAllClicks();
+    const existingClickIds = new Set(localClicks.map((c) => c.clickId));
+    const newClicks = serverClicks.filter((c) => c.clickId && !existingClickIds.has(c.clickId));
+
+    if (newClicks.length > 0) {
+      const mergedClicks = [...newClicks, ...localClicks].slice(0, 1000);
+      saveToStorage(STORAGE_KEYS.CLICKS, mergedClicks);
+
+      // Increment counters on smartlinks & offers
+      const smartlinks = getAllSmartlinks();
+      const offers = getAllOffers();
+      let slChanged = false;
+      let offChanged = false;
+
+      newClicks.forEach((clk) => {
+        const sl = smartlinks.find((s) => s.id === clk.offerId || s.smartlinkCode === clk.offerId);
+        if (sl) {
+          sl.totalClicks = (sl.totalClicks || 0) + 1;
+          slChanged = true;
+        }
+        const off = offers.find((o) => o.id === clk.offerId || o.offerCode === clk.offerId);
+        if (off) {
+          off.hits += 1;
+          off.clicks += 1;
+          off.uniqueClicks += 1;
+          offChanged = true;
+        }
+      });
+
+      if (slChanged) saveToStorage(STORAGE_KEYS.SMARTLINKS, smartlinks);
+      if (offChanged) saveToStorage(STORAGE_KEYS.OFFERS, offers);
+      changed = true;
+    }
+
+    // 2. Merge new server-recorded conversions & credit publisher balances
+    const localConversions = getAllConversions();
+    const existingConvKeys = new Set([
+      ...localConversions.map((c) => c.id),
+      ...localConversions.map((c) => c.clickId),
+    ]);
+    const newConversions = serverConversions.filter(
+      (cnv) => !existingConvKeys.has(cnv.id) && !existingConvKeys.has(cnv.clickId)
+    );
+
+    if (newConversions.length > 0) {
+      const mergedConversions = [...newConversions, ...localConversions].slice(0, 1000);
+      saveToStorage(STORAGE_KEYS.CONVERSIONS, mergedConversions);
+
+      // Mark clicks converted
+      const updatedClicks = getAllClicks();
+      let clicksMarked = false;
+      newConversions.forEach((cnv) => {
+        const clk = updatedClicks.find((c) => c.clickId === cnv.clickId);
+        if (clk && !clk.converted) {
+          clk.converted = true;
+          clicksMarked = true;
+        }
+      });
+      if (clicksMarked) saveToStorage(STORAGE_KEYS.CLICKS, updatedClicks);
+
+      // Update balances, smartlinks, offers, ledger
+      const users = getAllUsers();
+      const ledger = getFinancialLedger();
+      const smartlinks = getAllSmartlinks();
+      const offers = getAllOffers();
+      let usersChanged = false;
+      let ledgerChanged = false;
+      let slChanged = false;
+      let offChanged = false;
+
+      newConversions.forEach((cnv) => {
+        const pub = users.find((u) => u.id === cnv.publisherId);
+        if (pub) {
+          if (cnv.status === 'approved') {
+            pub.balance.total += cnv.payout;
+            pub.balance.available += cnv.payout;
+            ledger.unshift({
+              id: `led_srv_${cnv.id}`,
+              publisherId: pub.id,
+              publisherName: pub.name,
+              type: 'credit_conversion',
+              amount: cnv.payout,
+              balanceAfter: pub.balance.available,
+              referenceId: cnv.id,
+              description: `S2S Postback Conversion on ${cnv.offerName} (TXID: ${cnv.txid})`,
+              timestamp: cnv.timestamp,
+              performedBy: 'S2S Postback Receiver',
+            });
+            ledgerChanged = true;
+          } else if (cnv.status === 'pending') {
+            pub.balance.pending += cnv.payout;
+          }
+          usersChanged = true;
+        }
+
+        const sl = smartlinks.find((s) => s.id === cnv.offerId || s.smartlinkCode === cnv.offerId);
+        if (sl) {
+          sl.totalConversions = (sl.totalConversions || 0) + 1;
+          if (cnv.status === 'approved') {
+            sl.totalRevenue = Number(((sl.totalRevenue || 0) + cnv.payout).toFixed(2));
+          }
+          slChanged = true;
+        }
+
+        const off = offers.find((o) => o.id === cnv.offerId || o.offerCode === cnv.offerId);
+        if (off) {
+          off.conversions += 1;
+          if (cnv.status === 'approved') {
+            off.revenue = Number((off.revenue + cnv.payout).toFixed(2));
+          }
+          off.cr = Number(((off.conversions / Math.max(off.clicks, 1)) * 100).toFixed(2));
+          off.epc = Number((off.revenue / Math.max(off.clicks, 1)).toFixed(2));
+          offChanged = true;
+        }
+      });
+
+      if (usersChanged) saveToStorage(STORAGE_KEYS.USERS, users);
+      if (ledgerChanged) saveToStorage(STORAGE_KEYS.LEDGER, ledger);
+      if (slChanged) saveToStorage(STORAGE_KEYS.SMARTLINKS, smartlinks);
+      if (offChanged) saveToStorage(STORAGE_KEYS.OFFERS, offers);
+      changed = true;
+    }
+
+    if (changed) {
+      notifyListeners();
+    }
+  } catch {
+    // Ignore transient network errors
+  }
+}
+
+export function resetDatabase() {
+  console.log('DEBUG: Force resetting database...');
+  localStorage.clear();
+  window.location.href = window.location.origin;
+}

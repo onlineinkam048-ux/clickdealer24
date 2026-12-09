@@ -1,0 +1,13 @@
+{
+  "smartlinks": [],
+  "offers": [],
+  "users": [
+    {
+      "id": "user_admin",
+      "name": "Rayhan Kabir",
+      "role": "super_admin"
+    }
+  ],
+  "clicks": [],
+  "conversions": []
+}
