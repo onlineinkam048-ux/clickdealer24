@@ -252,7 +252,6 @@ function isRealExternalUrl(url?: string): boolean {
   if (!url) return false;
   const trimmed = url.trim();
   if (!/^https?:\/\//i.test(trimmed)) return false;
-  if (trimmed.includes('clickdealer.cpa')) return false;
   return true;
 }
 
