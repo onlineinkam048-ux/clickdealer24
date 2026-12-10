@@ -2,6 +2,10 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "rewrites": [
+    { "source": "/api/(.*)", "destination": "/server.ts" },
+    { "source": "/go/(.*)", "destination": "/server.ts" },
+    { "source": "/smartlink/(.*)", "destination": "/server.ts" },
+    { "source": "/click", "destination": "/server.ts" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
