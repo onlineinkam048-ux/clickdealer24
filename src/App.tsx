@@ -91,6 +91,16 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  // Check if visitor arrived via a referral link (e.g. ?ref=ADMIN100 or ?ref_code=...)
+  const [isReferralLanding, setIsReferralLanding] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return Boolean(params.get('ref') || params.get('ref_code') || window.location.pathname === '/register');
+    } catch {
+      return false;
+    }
+  });
+
   const handleStartChatWithUser = (targetUserId: string) => {
     setDirectChatUserId(targetUserId);
     setActiveView('live_chat');
@@ -205,6 +215,24 @@ export default function App() {
         );
     }
   };
+
+  // DEDICATED REFERRAL REGISTRATION VIEW:
+  // If someone visits with a referral link (?ref=ADMIN100 or ?ref=...), render the dedicated registration page directly!
+  if (isReferralLanding) {
+    return (
+      <AuthModal
+        isOpen={true}
+        isDedicatedPage={true}
+        initialMode="register"
+        onClose={() => setIsReferralLanding(false)}
+        onSuccessLogin={(u) => {
+          setCurrentUser(u);
+          setIsReferralLanding(false);
+          setActiveView('dashboard');
+        }}
+      />
+    );
+  }
 
   // CRITICAL SECURITY & ACCESS RESTRICTION:
   // If account is 'pending', block access to inside panel completely (No Navbar, No Sidebar)

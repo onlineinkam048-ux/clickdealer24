@@ -100,9 +100,71 @@ function getAsiaDhakaDateString(): string {
   }).format(new Date());
 }
 
+const DEFAULT_SERVER_SMARTLINKS: ServerSmartlink[] = [
+  {
+    id: 'sl_dating_global',
+    smartlinkCode: 'SL-DATING-PRO',
+    name: 'Global Dating & Casual Encounters Smartlink',
+    externalBaseUrl: 'https://offers.clickdealer.cpa/dating',
+    fallbackUrl: 'https://offers.clickdealer.cpa/dating',
+    status: 'active',
+    epc: 0.45,
+  },
+  {
+    id: 'sl_dating_684',
+    smartlinkCode: 'SL-DAT-684',
+    name: 'Dating & Casual Encounters Smartlink #684',
+    externalBaseUrl: 'https://offers.clickdealer.cpa/dating',
+    fallbackUrl: 'https://offers.clickdealer.cpa/dating',
+    status: 'active',
+    epc: 0.42,
+  },
+  {
+    id: 'sl_sweeps_tier1',
+    smartlinkCode: 'SL-SWEEPS-MAX',
+    name: 'Mega Sweepstakes & Vouchers Smartlink',
+    externalBaseUrl: 'https://offers.clickdealer.cpa/sweeps',
+    fallbackUrl: 'https://offers.clickdealer.cpa/sweeps',
+    status: 'active',
+    epc: 0.38,
+  },
+  {
+    id: 'sl_crypto_forex',
+    smartlinkCode: 'SL-CRYPTO-FIN',
+    name: 'Crypto & Regulated Trading Smartlink',
+    externalBaseUrl: 'https://offers.clickdealer.cpa/crypto',
+    fallbackUrl: 'https://offers.clickdealer.cpa/crypto',
+    status: 'active',
+    epc: 1.25,
+  },
+];
+
+const DEFAULT_SERVER_OFFERS: ServerOffer[] = [
+  {
+    id: 'off_dating_soi_01',
+    offerCode: 'OFF-101',
+    name: 'FlirtLocal - SOI Mobile Dating (US/UK/CA/AU)',
+    offerUrl: 'https://offers.clickdealer.cpa/dating/flirtlocal',
+    trackingUrlTemplate: 'https://offers.clickdealer.cpa/dating/flirtlocal',
+    payout: 2.8,
+    currency: 'USD',
+    status: 'active',
+  },
+  {
+    id: 'off_sweeps_walmart',
+    offerCode: 'OFF-102',
+    name: '$1,000 Walmart Gift Card Sweepstakes',
+    offerUrl: 'https://offers.clickdealer.cpa/sweeps/walmart',
+    trackingUrlTemplate: 'https://offers.clickdealer.cpa/sweeps/walmart',
+    payout: 3.2,
+    currency: 'USD',
+    status: 'active',
+  },
+];
+
 let memoryDb: TrackingDB = {
-  smartlinks: [],
-  offers: [],
+  smartlinks: [...DEFAULT_SERVER_SMARTLINKS],
+  offers: [...DEFAULT_SERVER_OFFERS],
   users: [],
   clicks: [],
   conversions: [],
@@ -131,14 +193,30 @@ function loadDb(): TrackingDB {
     if (fs.existsSync(DB_FILE)) {
       const raw = fs.readFileSync(DB_FILE, 'utf-8');
       const parsed = JSON.parse(raw) as Partial<TrackingDB>;
+      const loadedSmartlinks = Array.isArray(parsed.smartlinks) && parsed.smartlinks.length > 0
+        ? parsed.smartlinks
+        : [...DEFAULT_SERVER_SMARTLINKS];
+      const loadedOffers = Array.isArray(parsed.offers) && parsed.offers.length > 0
+        ? parsed.offers
+        : [...DEFAULT_SERVER_OFFERS];
       memoryDb = {
-        smartlinks: Array.isArray(parsed.smartlinks) ? parsed.smartlinks : [],
-        offers: Array.isArray(parsed.offers) ? parsed.offers : [],
+        smartlinks: loadedSmartlinks,
+        offers: loadedOffers,
         users: Array.isArray(parsed.users) ? parsed.users : [],
         clicks: Array.isArray(parsed.clicks) ? parsed.clicks : [],
         conversions: Array.isArray(parsed.conversions) ? parsed.conversions : [],
         lastDailyResetAsiaDhaka: parsed.lastDailyResetAsiaDhaka || getAsiaDhakaDateString(),
         autoDailyMidnightReset: parsed.autoDailyMidnightReset !== false,
+      };
+    } else {
+      memoryDb = {
+        smartlinks: [...DEFAULT_SERVER_SMARTLINKS],
+        offers: [...DEFAULT_SERVER_OFFERS],
+        users: [],
+        clicks: [],
+        conversions: [],
+        lastDailyResetAsiaDhaka: getAsiaDhakaDateString(),
+        autoDailyMidnightReset: true,
       };
     }
   } catch (err) {
@@ -359,11 +437,16 @@ async function startServer() {
     const sub1 = String(req.query.sub1 || '');
     const sub2 = String(req.query.sub2 || '');
 
-    const sl = db.smartlinks.find(
-      (s) =>
-        s.smartlinkCode.toLowerCase() === codeParam.toLowerCase() ||
-        s.id.toLowerCase() === codeParam.toLowerCase()
-    );
+    const sl =
+      db.smartlinks.find(
+        (s) =>
+          s.smartlinkCode.toLowerCase() === codeParam.toLowerCase() ||
+          s.id.toLowerCase() === codeParam.toLowerCase()
+      ) ||
+      (codeParam.toUpperCase().includes('DAT')
+        ? db.smartlinks.find((s) => s.smartlinkCode.includes('DAT'))
+        : undefined) ||
+      db.smartlinks[0];
 
     const publisher = db.users.find((u) => u.id === pubId);
     const clickId = `clk_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 8)}`;

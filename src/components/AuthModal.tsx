@@ -90,6 +90,7 @@ interface AuthModalProps {
   onClose: () => void;
   onSuccessLogin: (user: UserType) => void;
   initialMode?: 'login' | 'register' | 'forgot';
+  isDedicatedPage?: boolean;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
@@ -97,6 +98,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onClose,
   onSuccessLogin,
   initialMode = 'register',
+  isDedicatedPage = false,
 }) => {
   const [mode, setMode] = useState<'login' | 'register' | 'forgot'>(initialMode);
   const [notice, setNotice] = useState<string | null>(null);
@@ -134,7 +136,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [verticalError, setVerticalError] = useState(false);
   const [telegram, setTelegram] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
-  const [referralCode, setReferralCode] = useState('');
+  const [referralCode, setReferralCode] = useState(() => {
+    try {
+      const urlParams = new URLSearchParams(window.location.search);
+      return (urlParams.get('ref') || urlParams.get('ref_code') || '').toUpperCase();
+    } catch {
+      return '';
+    }
+  });
 
   // Login state
   const [loginEmail, setLoginEmail] = useState('');
@@ -301,15 +310,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }, 4000);
   };
 
+  if (!isOpen && !isDedicatedPage) return null;
+
+  const containerClasses = isDedicatedPage
+    ? "min-h-screen bg-[#0b0f19] text-slate-100 flex flex-col items-center justify-center p-3 sm:p-6 py-10 antialiased selection:bg-indigo-600 selection:text-white"
+    : "fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto";
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+    <div className={containerClasses}>
       <div className="bg-slate-900 border border-slate-700/80 rounded-3xl max-w-lg w-full max-h-[92vh] overflow-y-auto p-6 sm:p-7 shadow-2xl relative animate-in zoom-in-95 my-auto">
-        <button
-          onClick={onClose}
-          className="absolute top-5 right-5 p-1.5 rounded-full bg-slate-800 text-slate-400 hover:text-white"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        {!isDedicatedPage && (
+          <button
+            onClick={onClose}
+            className="absolute top-5 right-5 p-1.5 rounded-full bg-slate-800 text-slate-400 hover:text-white"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
 
         {/* Brand header */}
         <div className="text-center pb-4 border-b border-slate-800">
@@ -335,6 +352,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             {settings.brandTagline || 'Performance Affiliate Network Gateway'}
           </p>
         </div>
+
+        {/* Active Referral Banner */}
+        {referralCode && mode === 'register' && (
+          <div className="mt-4 p-3 rounded-2xl bg-gradient-to-r from-emerald-950/80 via-slate-900 to-indigo-950/80 border border-emerald-500/40 text-xs text-emerald-200 flex items-center space-x-2.5">
+            <div className="w-7 h-7 rounded-lg bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center shrink-0 text-emerald-400">
+              <CheckCircle2 className="w-4 h-4" />
+            </div>
+            <div>
+              <p className="font-bold text-white text-[12px]">রেফারেল ইনভাইটেশন লিংক সক্রিয় আছে</p>
+              <p className="text-[11px] text-emerald-300/90">
+                রেফারেল কোড: <strong className="font-mono text-emerald-300 font-bold bg-emerald-950 px-1.5 py-0.5 rounded border border-emerald-700/50">{referralCode}</strong>
+              </p>
+            </div>
+          </div>
+        )}
 
         {notice && (
           <div className="mt-4 p-3 rounded-xl bg-indigo-950/80 border border-indigo-500/40 text-xs text-indigo-200 flex items-center space-x-2">
