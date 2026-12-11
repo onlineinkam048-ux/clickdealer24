@@ -42,7 +42,7 @@ export const DEFAULT_CONVERSION_TYPES: string[] = [
 export const INITIAL_PLATFORM_SETTINGS: PlatformSettings = {
   adminProfile: {
     photo: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
-    fullName: 'Rayhan Kabir',
+    fullName: 'MD Azizul Pramanik',
     email: 'clickdealeradmin@gmail.com',
     phone: '+880 1711-987654',
     address: 'Gulshan 2, Road 45, Tower 9',

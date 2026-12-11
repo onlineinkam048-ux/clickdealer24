@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { User } from './types';
 import {
+  getAuthenticatedUser,
   getCurrentUser,
   subscribeToStore,
   setCurrentUserId,
@@ -8,6 +9,7 @@ import {
   syncConfigToServer,
   pullServerEvents,
   checkDailyResetAsiaDhaka,
+  STORAGE_KEYS,
 } from './lib/storage';
 import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
@@ -37,7 +39,7 @@ import { UserInvoiceView } from './views/UserInvoiceView';
 import { SmartlinksView } from './views/SmartlinksView';
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState<User>(getCurrentUser());
+  const [currentUser, setCurrentUser] = useState<User | null>(() => getAuthenticatedUser());
   const [activeView, setActiveView] = useState<string>('dashboard');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 
@@ -52,7 +54,7 @@ export default function App() {
   // Subscribe to reactive store changes
   useEffect(() => {
     const unsubscribe = subscribeToStore(() => {
-      setCurrentUser(getCurrentUser());
+      setCurrentUser(getAuthenticatedUser());
     });
     return () => unsubscribe();
   }, []);
@@ -109,13 +111,14 @@ export default function App() {
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('register');
 
   const handleLogout = () => {
+    localStorage.removeItem(STORAGE_KEYS.CURRENT_USER_ID);
+    setCurrentUser(null);
     setAuthModalMode('login');
-    setIsAuthModalOpen(true);
+    setIsAuthModalOpen(false);
   };
 
-
-
   const renderActiveView = () => {
+    if (!currentUser) return null;
 
     switch (activeView) {
       case 'dashboard':
@@ -216,9 +219,10 @@ export default function App() {
     }
   };
 
-  // DEDICATED REFERRAL REGISTRATION VIEW:
-  // If someone visits with a referral link (?ref=ADMIN100 or ?ref=...), render the dedicated registration page directly!
-  if (isReferralLanding) {
+  // DEDICATED AUTH / REGISTRATION VIEW:
+  // If user is not logged in OR visits via referral link, render the dedicated registration page directly!
+  // No Admin account or dashboard is ever shown unless authenticated!
+  if (!currentUser || isReferralLanding) {
     return (
       <AuthModal
         isOpen={true}

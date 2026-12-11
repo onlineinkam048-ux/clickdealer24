@@ -349,6 +349,19 @@ export function getPlatformSettings(): PlatformSettings {
     loaded.autoDailyMidnightReset = true;
     changed = true;
   }
+  if (
+    !loaded.adminProfile ||
+    loaded.adminProfile.fullName !== 'MD Azizul Pramanik' ||
+    loaded.adminProfile.email !== 'clickdealeradmin@gmail.com'
+  ) {
+    loaded.adminProfile = {
+      ...(loaded.adminProfile || INITIAL_PLATFORM_SETTINGS.adminProfile),
+      fullName: 'MD Azizul Pramanik',
+      email: 'clickdealeradmin@gmail.com',
+      photo: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
+    };
+    changed = true;
+  }
   if (changed) {
     saveToStorage(STORAGE_KEYS.SETTINGS, loaded);
   }
@@ -634,9 +647,17 @@ export function getAllUsers(): User[] {
     }
   });
 
-  // Ensure Super Admin has exact new email and password
+  // Ensure Super Admin has exact new email, name, avatar and password
   users.forEach((u) => {
     if (u.id === 'user_admin' || u.role === 'super_admin') {
+      if (u.name !== 'MD Azizul Pramanik') {
+        u.name = 'MD Azizul Pramanik';
+        hasChange = true;
+      }
+      if (u.avatar !== 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80') {
+        u.avatar = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80';
+        hasChange = true;
+      }
       if (u.email !== 'clickdealeradmin@gmail.com' || u.password !== 'Clickdealeradmin@#7080') {
         u.email = 'clickdealeradmin@gmail.com';
         u.password = 'Clickdealeradmin@#7080';
@@ -816,15 +837,19 @@ export function rejectSmartlinkAccess(userId: string, smartlinkId: string, admin
   }
 }
 
-export function getCurrentUser(): User {
+export function getAuthenticatedUser(): User | null {
+  if (typeof window === 'undefined' || typeof localStorage === 'undefined') return null;
+  const currentId = localStorage.getItem(STORAGE_KEYS.CURRENT_USER_ID);
+  if (!currentId) return null;
   const users = getAllUsers();
-  const currentId = localStorage.getItem(STORAGE_KEYS.CURRENT_USER_ID) || 'user_admin';
-  if (currentId === 'user_admin_2') {
-    localStorage.setItem(STORAGE_KEYS.CURRENT_USER_ID, 'user_admin');
-  }
-  const effectiveId = currentId === 'user_admin_2' ? 'user_admin' : currentId;
-  const found = users.find((u) => u.id === effectiveId);
-  return found || users[0];
+  return users.find((u) => u.id === currentId) || null;
+}
+
+export function getCurrentUser(): User {
+  const authUser = getAuthenticatedUser();
+  if (authUser) return authUser;
+  const users = getAllUsers();
+  return users.find((u) => u.role === 'super_admin') || users[0];
 }
 
 export function setCurrentUserId(userId: string): void {

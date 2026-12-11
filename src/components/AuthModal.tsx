@@ -790,6 +790,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             >
               Sign In to {settings.brandName || 'CLICKDEALER'}
             </button>
+
+            <div className="mt-2 p-2.5 rounded-xl bg-slate-950/80 border border-slate-800 text-[11px] text-slate-400 flex items-center justify-between">
+              <div>
+                <p className="text-white font-semibold text-[11px]">Super Admin Login:</p>
+                <p className="text-[10px] text-slate-400 font-mono">clickdealeradmin@gmail.com</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginEmail('clickdealeradmin@gmail.com');
+                  setLoginPassword('Clickdealeradmin@#7080');
+                }}
+                className="px-2.5 py-1 bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-300 border border-indigo-500/40 rounded-lg text-[10px] font-semibold transition-all cursor-pointer"
+              >
+                Auto-Fill Admin
+              </button>
+            </div>
           </form>
         )}
 
