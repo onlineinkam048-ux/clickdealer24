@@ -92,18 +92,8 @@ export function ensureFreshPlatformReset(): void {
     }
     localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify([cleanAdmin]));
 
-    // Ensure non-admin demo user sessions are cleared
-    const rawCurrentId = localStorage.getItem(STORAGE_KEYS.CURRENT_USER_ID);
-    if (rawCurrentId) {
-      try {
-        const parsedId = JSON.parse(rawCurrentId);
-        if (parsedId !== 'user_admin') {
-          localStorage.removeItem(STORAGE_KEYS.CURRENT_USER_ID);
-        }
-      } catch {
-        localStorage.removeItem(STORAGE_KEYS.CURRENT_USER_ID);
-      }
-    }
+    // Always clear active session by default on fresh domain visit so root URL shows signup page
+    localStorage.removeItem(STORAGE_KEYS.CURRENT_USER_ID);
 
     // 2. Clear all demo managers, clicks, conversions, payouts, ledgers, chats, logs, invoices
     const emptyKeys = [

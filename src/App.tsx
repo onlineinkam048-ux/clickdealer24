@@ -37,6 +37,7 @@ import { PostbackSettingsView } from './views/PostbackSettingsView';
 import { InvoiceManagementView } from './views/InvoiceManagementView';
 import { UserInvoiceView } from './views/UserInvoiceView';
 import { SmartlinksView } from './views/SmartlinksView';
+import { LandingPageView } from './components/LandingPageView';
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(() => getAuthenticatedUser());
@@ -219,10 +220,8 @@ export default function App() {
     }
   };
 
-  // DEDICATED AUTH / REGISTRATION VIEW:
-  // If user is not logged in OR visits via referral link, render the dedicated registration page directly!
-  // No Admin account or dashboard is ever shown unless authenticated!
-  if (!currentUser || isReferralLanding) {
+  // DEDICATED REFERRAL REGISTRATION VIEW (If arrived via ?ref=...):
+  if (isReferralLanding) {
     return (
       <AuthModal
         isOpen={true}
@@ -232,6 +231,24 @@ export default function App() {
         onSuccessLogin={(u) => {
           setCurrentUser(u);
           setIsReferralLanding(false);
+          setActiveView('dashboard');
+        }}
+      />
+    );
+  }
+
+  // PROFESSIONAL LANDING PAGE VIEW (If not logged in):
+  if (!currentUser) {
+    return (
+      <LandingPageView
+        onLoginClick={() => {
+          // Open login modal
+        }}
+        onRegisterClick={() => {
+          // Open register modal
+        }}
+        onSuccessLogin={(u) => {
+          setCurrentUser(u);
           setActiveView('dashboard');
         }}
       />
