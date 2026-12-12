@@ -7,14 +7,12 @@ interface PendingAccountViewProps {
   currentUser: User;
   onRefresh: () => void;
   onLogout?: () => void;
-  onSwitchToAdmin: () => void;
 }
 
 export const PendingAccountView: React.FC<PendingAccountViewProps> = ({
   currentUser,
   onRefresh,
   onLogout,
-  onSwitchToAdmin,
 }) => {
   const settings = getPlatformSettings();
   const adminProfile = settings.adminProfile;
@@ -92,8 +90,17 @@ export const PendingAccountView: React.FC<PendingAccountViewProps> = ({
           </p>
         </div>
 
-        {/* Sign Out Action Button */}
-        <div>
+        {/* Action Buttons */}
+        <div className="flex items-center justify-center gap-4 flex-wrap">
+          <button
+            type="button"
+            onClick={handleRefreshClick}
+            disabled={isRefreshing}
+            className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow transition-colors cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+            <span>{isRefreshing ? 'Checking...' : 'Check Approval Status'}</span>
+          </button>
           <button
             onClick={onLogout}
             className="text-sm font-bold text-slate-700 hover:text-slate-950 underline underline-offset-4 transition-colors cursor-pointer py-1 px-4 rounded-lg hover:bg-slate-200/50"

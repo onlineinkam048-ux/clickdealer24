@@ -2,9 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { User } from './types';
 import {
   getAuthenticatedUser,
-  getCurrentUser,
   subscribeToStore,
-  setCurrentUserId,
   getAllUsers,
   syncConfigToServer,
   pullServerEvents,
@@ -106,11 +104,17 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Check if visitor arrived via a referral link (e.g. ?ref=ADMIN100 or ?ref_code=...)
+  // Check if visitor arrived via a referral or signup link (e.g. ?ref=ADMIN100, ?signup=1, /register)
   const [isReferralLanding, setIsReferralLanding] = useState(() => {
     try {
       const params = new URLSearchParams(window.location.search);
-      return Boolean(params.get('ref') || params.get('ref_code') || window.location.pathname === '/register');
+      return Boolean(
+        params.get('ref') ||
+          params.get('ref_code') ||
+          params.get('signup') ||
+          window.location.pathname === '/register' ||
+          window.location.pathname === '/signup'
+      );
     } catch {
       return false;
     }
@@ -239,11 +243,23 @@ export default function App() {
         isOpen={true}
         isDedicatedPage={true}
         initialMode="register"
-        onClose={() => setIsReferralLanding(false)}
+        onClose={() => {
+          setIsReferralLanding(false);
+          try {
+            window.history.replaceState({}, '', '/');
+          } catch {
+            // ignore
+          }
+        }}
         onSuccessLogin={(u) => {
           setCurrentUser(u);
           setIsReferralLanding(false);
           setActiveView('dashboard');
+          try {
+            window.history.replaceState({}, '', '/');
+          } catch {
+            // ignore
+          }
         }}
       />
     );
@@ -274,15 +290,12 @@ export default function App() {
       <div className="min-h-screen bg-[#0b0f19] text-slate-100 flex flex-col antialiased selection:bg-indigo-600 selection:text-white">
         <PendingAccountView
           currentUser={currentUser}
-          onRefresh={() => setCurrentUser(getCurrentUser())}
-          onLogout={handleLogout}
-          onSwitchToAdmin={() => {
-            const admin = getAllUsers().find((u) => u.role === 'super_admin');
-            if (admin) {
-              setCurrentUserId(admin.id);
-              setCurrentUser(admin);
-            }
+          onRefresh={() => {
+            void pullServerEvents().then(() => {
+              setCurrentUser(getAuthenticatedUser());
+            });
           }}
+          onLogout={handleLogout}
         />
         <AuthModal
           isOpen={isAuthModalOpen}

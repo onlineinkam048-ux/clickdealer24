@@ -156,6 +156,19 @@ export function ensureFreshPlatformReset(): void {
 
 ensureFreshPlatformReset();
 
+// Clear any stale auto-logged-in session from earlier builds once so root URL shows LandingPageView
+if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+  try {
+    const CLEAN_SESSION_KEY = 'cd_auth_session_v2_clean';
+    if (localStorage.getItem(CLEAN_SESSION_KEY) !== 'done') {
+      localStorage.removeItem(STORAGE_KEYS.CURRENT_USER_ID);
+      localStorage.setItem(CLEAN_SESSION_KEY, 'done');
+    }
+  } catch {
+    // ignore
+  }
+}
+
 // Event listener hub for real-time reactivity in React components
 type Listener = () => void;
 const listeners = new Set<Listener>();
@@ -3309,20 +3322,107 @@ export function deleteSmartlink(smartlinkId: string, adminUser: User): { success
   return { success: true, message: 'Smartlink deleted successfully.' };
 }
 
+const inFlightUserUpserts = new Set<string>();
+
 export async function upsertUserOnServer(
   user?: User,
   managerProfile?: ManagerProfile
 ): Promise<void> {
   if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
+  if (user?.id) inFlightUserUpserts.add(user.id);
   try {
-    await fetch('/api/users/upsert', {
+    const res = await fetch('/api/users/upsert', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ user, managerProfile }),
     });
+    const payload = await res.json().catch(() => null);
+    if (res.ok && payload?.success) {
+      if (payload.user?.id && payload.user?.updatedAt) {
+        const localUsers = getAllUsers();
+        const uIdx = localUsers.findIndex((u) => u.id === payload.user.id);
+        if (uIdx !== -1) {
+          localUsers[uIdx] = { ...localUsers[uIdx], updatedAt: payload.user.updatedAt };
+          saveToStorage(STORAGE_KEYS.USERS, localUsers);
+        }
+      }
+      if (payload.managerProfile?.id && payload.managerProfile?.updatedAt) {
+        const localMgrs = getAllManagers();
+        const mIdx = localMgrs.findIndex(
+          (m) => m.id === payload.managerProfile.id || m.userId === payload.managerProfile.userId
+        );
+        if (mIdx !== -1) {
+          localMgrs[mIdx] = { ...localMgrs[mIdx], updatedAt: payload.managerProfile.updatedAt };
+          saveToStorage(STORAGE_KEYS.MANAGERS, localMgrs);
+        }
+      }
+    }
   } catch {
     // Ignore offline / transient network failures
+  } finally {
+    if (user?.id) inFlightUserUpserts.delete(user.id);
   }
+}
+
+export async function loginUserWithServer(
+  email: string,
+  password: string
+): Promise<{ success: boolean; user?: User; error?: string }> {
+  const cleanEmail = email.trim().toLowerCase();
+
+  if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
+    try {
+      const res = await fetch('/api/users/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail, password }),
+      });
+      const payload = await res.json().catch(() => null);
+      if (res.status === 401) {
+        return {
+          success: false,
+          error: payload?.error || 'ভুল পাসওয়ার্ড! অনুগ্রহ করে সঠিক পাসওয়ার্ড প্রদান করুন।',
+        };
+      }
+      if (res.ok && payload?.success && payload?.user) {
+        const serverUser = payload.user as User;
+        const users = getAllUsers().filter(
+          (u) => u.id !== serverUser.id && u.email.toLowerCase() !== cleanEmail
+        );
+        users.unshift(serverUser);
+        saveToStorage(STORAGE_KEYS.USERS, users);
+        setCurrentUserId(serverUser.id);
+        void pullServerEvents();
+        return { success: true, user: serverUser };
+      }
+    } catch {
+      // Fall back to local + sync pull
+    }
+  }
+
+  await pullServerEvents();
+  const existing = getAllUsers().find((u) => u.email.toLowerCase() === cleanEmail);
+  if (!existing) {
+    return {
+      success: false,
+      error: 'Account not found with this email. Please check credentials or register.',
+    };
+  }
+
+  if (existing.role === 'super_admin') {
+    const correctPass = existing.password || 'Clickdealeradmin@#7080';
+    if (password !== correctPass) {
+      return { success: false, error: 'ভুল অ্যাডমিন পাসওয়ার্ড! সঠিক পাসওয়ার্ড প্রদান করুন।' };
+    }
+  } else if (existing.password && password !== existing.password) {
+    return { success: false, error: 'ভুল পাসওয়ার্ড! অনুগ্রহ করে সঠিক পাসওয়ার্ড প্রদান করুন।' };
+  }
+
+  setCurrentUserId(existing.id);
+  if (existing.role !== 'super_admin') {
+    void upsertUserOnServer(existing);
+  }
+  return { success: true, user: existing };
 }
 
 export async function deleteUserOnServer(payload: {
@@ -3469,9 +3569,13 @@ export async function pullServerEvents(): Promise<void> {
         usersModified = true;
       } else {
         const lu = localUsers[idx];
+        if (inFlightUserUpserts.has(lu.id) || inFlightUserUpserts.has(su.id)) {
+          return;
+        }
         const serverTs = su.updatedAt ? Date.parse(su.updatedAt) : 0;
         const localTs = lu.updatedAt ? Date.parse(lu.updatedAt) : 0;
-        if (serverTs > localTs) {
+        const statusDiffers = su.status !== lu.status || su.role !== lu.role;
+        if (serverTs > localTs || statusDiffers) {
           const isSuperAdmin = lu.id === 'user_admin' || lu.role === 'super_admin';
           localUsers[idx] = isSuperAdmin
             ? {

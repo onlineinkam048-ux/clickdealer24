@@ -658,18 +658,25 @@ async function startServer() {
   app.post('/api/users/upsert', (req, res) => {
     const db = loadDb();
     const { user, managerProfile } = req.body || {};
+    const serverNow = new Date().toISOString();
+    let savedUser: ServerUser | undefined;
+    let savedMgr: ServerManagerProfile | undefined;
 
     if (user && user.id) {
       const cleanEmail = (user.email || '').toLowerCase();
       db.deletedUsers = (db.deletedUsers || []).filter(
         (d) => d !== user.id && (!cleanEmail || d !== cleanEmail)
       );
-      const stampedUser = { ...user, updatedAt: user.updatedAt || new Date().toISOString() };
-      const idx = db.users.findIndex((u) => u.id === user.id);
+      const stampedUser: ServerUser = { ...user, updatedAt: serverNow };
+      const idx = db.users.findIndex(
+        (u) => u.id === user.id || (cleanEmail && (u.email || '').toLowerCase() === cleanEmail)
+      );
       if (idx !== -1) {
         db.users[idx] = { ...db.users[idx], ...stampedUser };
+        savedUser = db.users[idx];
       } else {
         db.users.unshift(stampedUser);
+        savedUser = stampedUser;
       }
     }
 
@@ -681,22 +688,62 @@ async function startServer() {
           d !== managerProfile.userId &&
           (!cleanMgrEmail || d !== cleanMgrEmail)
       );
-      const stampedMgr = {
+      const stampedMgr: ServerManagerProfile = {
         ...managerProfile,
-        updatedAt: managerProfile.updatedAt || new Date().toISOString(),
+        updatedAt: serverNow,
       };
       const mIdx = db.managers.findIndex(
         (m) => m.userId === managerProfile.userId || m.id === managerProfile.id
       );
       if (mIdx !== -1) {
         db.managers[mIdx] = { ...db.managers[mIdx], ...stampedMgr };
+        savedMgr = db.managers[mIdx];
       } else {
         db.managers.unshift(stampedMgr);
+        savedMgr = stampedMgr;
       }
     }
 
     saveDb(db);
-    return res.json({ success: true });
+    return res.json({ success: true, user: savedUser, managerProfile: savedMgr });
+  });
+
+  // 1b-login. Authoritative server login endpoint so approved users immediately log into their active account from any Chrome browser
+  app.post('/api/users/login', (req, res) => {
+    const db = loadDb();
+    const { email, password } = req.body || {};
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanEmail) {
+      return res.status(400).json({ success: false, error: 'Email is required.' });
+    }
+
+    const user = db.users.find((u) => (u.email || '').toLowerCase() === cleanEmail);
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        code: 'NOT_FOUND',
+        error: 'Account not found with this email.',
+      });
+    }
+
+    if (user.role === 'super_admin') {
+      const correctPass = user.password || 'Clickdealeradmin@#7080';
+      if (password !== correctPass) {
+        return res.status(401).json({
+          success: false,
+          code: 'INVALID_PASSWORD',
+          error: 'ভুল অ্যাডমিন পাসওয়ার্ড! সঠিক পাসওয়ার্ড প্রদান করুন।',
+        });
+      }
+    } else if (user.password && password !== user.password) {
+      return res.status(401).json({
+        success: false,
+        code: 'INVALID_PASSWORD',
+        error: 'ভুল পাসওয়ার্ড! অনুগ্রহ করে সঠিক পাসওয়ার্ড প্রদান করুন।',
+      });
+    }
+
+    return res.json({ success: true, user });
   });
 
   // 1c. Delete a user or manager globally so it never resurrects from other browsers

@@ -30,6 +30,7 @@ import {
   getAllUsers,
   getAllManagers,
   registerPublisherWithServer,
+  loginUserWithServer,
   pullServerEvents,
   setCurrentUserId,
   getPlatformSettings,
@@ -306,34 +307,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     e.preventDefault();
     if (isSubmitting) return;
     setIsSubmitting(true);
+    setNotice(null);
 
     try {
-      const cleanEmail = loginEmail.trim().toLowerCase();
-      let existing = getAllUsers().find((u) => u.email.toLowerCase() === cleanEmail);
-
-      if (!existing) {
-        await pullServerEvents();
-        existing = getAllUsers().find((u) => u.email.toLowerCase() === cleanEmail);
-      }
-
-      if (existing) {
-        if (existing.role === 'super_admin') {
-          const correctPass = existing.password || 'Clickdealeradmin@#7080';
-          if (loginPassword !== correctPass) {
-            setNotice('ভুল অ্যাডমিন পাসওয়ার্ড! সঠিক পাসওয়ার্ড প্রদান করুন।');
-            setTimeout(() => setNotice(null), 4000);
-            return;
-          }
-        } else if (existing.password && loginPassword !== existing.password) {
-          setNotice('ভুল পাসওয়ার্ড! অনুগ্রহ করে সঠিক পাসওয়ার্ড প্রদান করুন।');
-          setTimeout(() => setNotice(null), 4000);
-          return;
-        }
-        setCurrentUserId(existing.id);
-        onSuccessLogin(existing);
+      const res = await loginUserWithServer(loginEmail.trim(), loginPassword);
+      if (res.success && res.user) {
+        onSuccessLogin(res.user);
         onClose();
       } else {
-        setNotice('Account not found with this email. Please check credentials or register.');
+        setNotice(res.error || 'Account not found with this email. Please check credentials or register.');
         setTimeout(() => setNotice(null), 4000);
       }
     } finally {
