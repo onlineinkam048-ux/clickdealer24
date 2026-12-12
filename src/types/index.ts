@@ -39,6 +39,7 @@ export interface PendingSmartlinkRequest {
 export interface User {
   id: string;
   name: string;
+  username?: string;
   email: string;
   password?: string;
   role: UserRole;
@@ -360,4 +361,5 @@ export interface PlatformSettings {
   verticalCategories?: string[];
   conversionTypes?: string[];
   autoDailyMidnightReset?: boolean;
+  updatedAt?: string;
 }

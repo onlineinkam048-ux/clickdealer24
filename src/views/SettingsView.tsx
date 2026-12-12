@@ -119,21 +119,57 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser: initial
   const [website, setWebsite] = useState(currentUser.website || '');
   const [trafficSource, setTrafficSource] = useState(currentUser.trafficSource || '');
 
+  const compressImageFile = (file: File, maxDim = 420): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Failed to read image file'));
+      reader.onloadend = () => {
+        const result = typeof reader.result === 'string' ? reader.result : '';
+        if (!result) {
+          reject(new Error('Empty image result'));
+          return;
+        }
+        // Keep SVGs or already-small images (<150KB) untouched to preserve crisp vector/alpha
+        if (file.type === 'image/svg+xml' || result.length < 180_000) {
+          resolve(result);
+          return;
+        }
+        const img = new Image();
+        img.onerror = () => resolve(result);
+        img.onload = () => {
+          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(result);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, w, h);
+          const outputType = file.type === 'image/png' || file.type === 'image/webp' ? 'image/webp' : 'image/jpeg';
+          const compressed = canvas.toDataURL(outputType, 0.86);
+          resolve(compressed.length < result.length ? compressed : result);
+        };
+        img.src = result;
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
   // Handle Photo File Upload
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      if (file.size > 2 * 1024 * 1024) {
-        alert('Please choose an image under 2MB.');
+      if (file.size > 5 * 1024 * 1024) {
+        alert('Please choose an image under 5MB.');
         return;
       }
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        if (typeof reader.result === 'string') {
-          setAvatar(reader.result);
-        }
-      };
-      reader.readAsDataURL(file);
+      void compressImageFile(file, 400).then((dataUrl) => {
+        setAvatar(dataUrl);
+      });
     }
   };
 
@@ -167,25 +203,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser: initial
   const handleBrandLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 2 * 1024 * 1024) {
-      setBrandLogoError('ছবির সাইজ ২ মেগাবাইটের কম হতে হবে (Max 2MB)।');
+    if (file.size > 5 * 1024 * 1024) {
+      setBrandLogoError('ছবির সাইজ ৫ মেগাবাইটের কম হতে হবে (Max 5MB)।');
       return;
     }
     setBrandLogoError('');
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      if (typeof reader.result === 'string') {
-        setSettings((prev) => ({ ...prev, brandLogo: reader.result as string }));
-      }
-    };
-    reader.readAsDataURL(file);
+    void compressImageFile(file, 420)
+      .then((dataUrl) => {
+        setSettings((prev) => ({ ...prev, brandLogo: dataUrl }));
+      })
+      .catch(() => {
+        setBrandLogoError('ছবিটি প্রসেস করা যায়নি। অন্য ছবি বা লিংক ব্যবহার করুন।');
+      });
   };
 
   // Super Admin: Save General Platform Settings
   const handleSavePlatform = (e: React.FormEvent) => {
     e.preventDefault();
-    updatePlatformSettings(settings, currentUser);
-    void syncConfigToServer();
+    const { adminProfile: _staleAdminProfile, ...platformUpdates } = settings;
+    const saved = updatePlatformSettings(platformUpdates, currentUser);
+    setSettings(saved);
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 3000);
   };

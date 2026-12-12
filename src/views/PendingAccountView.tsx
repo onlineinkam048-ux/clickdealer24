@@ -1,35 +1,27 @@
-import React, { useState } from 'react';
-import { Hourglass, RefreshCw, Shield, Send, MessageCircle, ExternalLink, Check, Copy } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Hourglass, Send, MessageCircle } from 'lucide-react';
 import { User } from '../types';
-import { getPlatformSettings } from '../lib/storage';
+import { getPlatformSettings, subscribeToStore } from '../lib/storage';
 
 interface PendingAccountViewProps {
   currentUser: User;
-  onRefresh: () => void;
+  onRefresh?: () => void;
   onLogout?: () => void;
 }
 
 export const PendingAccountView: React.FC<PendingAccountViewProps> = ({
   currentUser,
-  onRefresh,
   onLogout,
 }) => {
-  const settings = getPlatformSettings();
+  const [settings, setSettings] = useState(() => getPlatformSettings());
   const adminProfile = settings.adminProfile;
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [copiedContact, setCopiedContact] = useState<string | null>(null);
 
-  const handleRefreshClick = () => {
-    setIsRefreshing(true);
-    onRefresh();
-    setTimeout(() => setIsRefreshing(false), 800);
-  };
-
-  const handleCopy = (text: string, label: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedContact(label);
-    setTimeout(() => setCopiedContact(null), 2000);
-  };
+  useEffect(() => {
+    const unsub = subscribeToStore(() => {
+      setSettings(getPlatformSettings());
+    });
+    return () => unsub();
+  }, []);
 
   // Determine display role label
   const roleLabel = currentUser.role === 'manager' ? 'Manager' : 'Publisher';
@@ -90,22 +82,16 @@ export const PendingAccountView: React.FC<PendingAccountViewProps> = ({
           </p>
         </div>
 
-        {/* Action Buttons */}
-        <div className="flex items-center justify-center gap-4 flex-wrap">
-          <button
-            type="button"
-            onClick={handleRefreshClick}
-            disabled={isRefreshing}
-            className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow transition-colors cursor-pointer disabled:opacity-60"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-            <span>{isRefreshing ? 'Checking...' : 'Check Approval Status'}</span>
-          </button>
+        {/* Action Button */}
+        <div className="flex flex-col items-center justify-center gap-3">
+          <p className="text-xs text-slate-500">
+            অ্যাডমিন অনুমোদন করলে আপনার Gmail ও পাসওয়ার্ড দিয়ে সরাসরি লগইন করতে পারবেন।
+          </p>
           <button
             onClick={onLogout}
-            className="text-sm font-bold text-slate-700 hover:text-slate-950 underline underline-offset-4 transition-colors cursor-pointer py-1 px-4 rounded-lg hover:bg-slate-200/50"
+            className="px-6 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold transition-colors cursor-pointer"
           >
-            Sign Out
+            লগইন পেজে ফিরে যান (Sign Out)
           </button>
         </div>
       </div>

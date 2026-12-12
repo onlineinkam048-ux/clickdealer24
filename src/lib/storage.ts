@@ -352,18 +352,22 @@ export function getPlatformSettings(): PlatformSettings {
     loaded.autoDailyMidnightReset = true;
     changed = true;
   }
-  if (
-    !loaded.adminProfile ||
-    loaded.adminProfile.fullName !== 'MD Azizul Pramanik' ||
-    loaded.adminProfile.email !== 'clickdealeradmin@gmail.com'
-  ) {
-    loaded.adminProfile = {
-      ...(loaded.adminProfile || INITIAL_PLATFORM_SETTINGS.adminProfile),
-      fullName: 'MD Azizul Pramanik',
-      email: 'clickdealeradmin@gmail.com',
-      photo: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
-    };
+  if (!loaded.adminProfile) {
+    loaded.adminProfile = { ...INITIAL_PLATFORM_SETTINGS.adminProfile };
     changed = true;
+  } else {
+    if (!loaded.adminProfile.fullName) {
+      loaded.adminProfile.fullName = 'MD Azizul Pramanik';
+      changed = true;
+    }
+    if (!loaded.adminProfile.email) {
+      loaded.adminProfile.email = 'clickdealeradmin@gmail.com';
+      changed = true;
+    }
+    if (!loaded.adminProfile.photo) {
+      loaded.adminProfile.photo = INITIAL_PLATFORM_SETTINGS.adminProfile.photo;
+      changed = true;
+    }
   }
   if (changed) {
     saveToStorage(STORAGE_KEYS.SETTINGS, loaded);
@@ -568,9 +572,46 @@ export function updatePlatformSettings(
   updated: Partial<PlatformSettings>,
   adminUser?: User
 ): PlatformSettings {
+  const now = new Date().toISOString();
   const current = getPlatformSettings();
-  const merged = { ...current, ...updated };
+  const merged: PlatformSettings = {
+    ...current,
+    ...updated,
+    adminProfile: updated.adminProfile
+      ? { ...current.adminProfile, ...updated.adminProfile }
+      : current.adminProfile,
+    updatedAt: now,
+  };
   saveToStorage(STORAGE_KEYS.SETTINGS, merged);
+
+  const authUser = getAuthenticatedUser();
+  const isAdminActor = adminUser?.role === 'super_admin' || authUser?.role === 'super_admin';
+
+  // Keep user_admin record in sync when adminProfile is updated from AdminContactCard or settings
+  if (updated.adminProfile && isAdminActor) {
+    const users = getAllUsers();
+    const adminIdx = users.findIndex((u) => u.id === 'user_admin' || u.role === 'super_admin');
+    if (adminIdx !== -1) {
+      const updatedAdmin: User = {
+        ...users[adminIdx],
+        name: merged.adminProfile.fullName || users[adminIdx].name,
+        avatar: merged.adminProfile.photo || users[adminIdx].avatar,
+        phone: merged.adminProfile.phone ?? users[adminIdx].phone,
+        address: merged.adminProfile.address ?? users[adminIdx].address,
+        city: merged.adminProfile.city ?? users[adminIdx].city,
+        state: merged.adminProfile.state ?? users[adminIdx].state,
+        country: merged.adminProfile.country ?? users[adminIdx].country,
+        zipCode: merged.adminProfile.zipCode ?? users[adminIdx].zipCode,
+        telegram: merged.adminProfile.telegram || users[adminIdx].telegram,
+        whatsapp: merged.adminProfile.whatsapp || users[adminIdx].whatsapp,
+        bio: merged.adminProfile.bio ?? users[adminIdx].bio,
+        updatedAt: now,
+      };
+      users[adminIdx] = updatedAdmin;
+      saveToStorage(STORAGE_KEYS.USERS, users);
+      void upsertUserOnServer(updatedAdmin);
+    }
+  }
 
   if (adminUser) {
     addAuditLog({
@@ -580,15 +621,12 @@ export function updatePlatformSettings(
       action: 'PLATFORM_SETTINGS_UPDATED',
       targetType: 'system',
       targetId: 'platform_settings',
-      details: 'Super Admin updated general platform settings / admin profile.',
+      details: 'Super Admin updated general platform settings / branding / admin profile.',
     });
   }
 
   notifyListeners();
-  if (
-    adminUser?.role === 'super_admin' &&
-    (updated.registrationMode !== undefined || updated.autoDailyMidnightReset !== undefined)
-  ) {
+  if (isAdminActor) {
     void syncConfigToServer();
   }
   return merged;
@@ -656,15 +694,15 @@ export function getAllUsers(): User[] {
     }
   });
 
-  // Ensure Super Admin has exact new email, name, avatar and password
+  // Ensure Super Admin has required identity fields while preserving Admin's custom avatar & name
   users.forEach((u) => {
     if (u.id === 'user_admin' || u.role === 'super_admin') {
-      if (u.name !== 'MD Azizul Pramanik') {
+      if (!u.name) {
         u.name = 'MD Azizul Pramanik';
         hasChange = true;
       }
-      if (u.avatar !== 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80') {
-        u.avatar = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80';
+      if (!u.avatar) {
+        u.avatar = INITIAL_PLATFORM_SETTINGS.adminProfile.photo;
         hasChange = true;
       }
       if (u.email !== 'clickdealeradmin@gmail.com' || u.password !== 'Clickdealeradmin@#7080') {
@@ -970,11 +1008,15 @@ export function updateUserAccountProfile(
       zipCode: updatedUser.zipCode,
       bio: updatedUser.bio,
     };
+    settings.updatedAt = now;
     saveToStorage(STORAGE_KEYS.SETTINGS, settings);
   }
 
   notifyListeners();
   void upsertUserOnServer(updatedUser, syncedManagerProfile);
+  if (updatedUser.role === 'super_admin') {
+    void syncConfigToServer();
+  }
   return updatedUser;
 }
 
@@ -2943,6 +2985,22 @@ export function rejectPaymentRequest(
   notifyListeners();
 }
 
+async function syncChatToServer(payload: {
+  conversation?: Conversation;
+  message?: LiveChatMessage;
+}): Promise<void> {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
+  try {
+    await fetch('/api/chat/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // Ignore transient offline / network failures
+  }
+}
+
 // Live Chat messaging
 export function sendChatMessage(params: {
   conversationId: string;
@@ -2954,10 +3012,11 @@ export function sendChatMessage(params: {
 }): LiveChatMessage {
   const users = getAllUsers();
   const sender = users.find((u) => u.id === params.senderId);
+  const recipient = users.find((u) => u.id === params.recipientId);
   const now = new Date().toISOString();
 
   const isSenderAdmin = sender?.role === 'super_admin' || params.senderId === 'user_admin';
-  const resolvedName = isSenderAdmin ? 'MD Azizul Pramanik' : (sender?.name || 'User');
+  const resolvedName = isSenderAdmin ? (sender?.name || 'MD Azizul Pramanik') : (sender?.name || 'User');
   const resolvedRole = isSenderAdmin ? 'super_admin' : (sender?.role || 'publisher');
 
   const newMsg: LiveChatMessage = {
@@ -2978,17 +3037,48 @@ export function sendChatMessage(params: {
   messages.push(newMsg);
   saveToStorage(STORAGE_KEYS.MESSAGES, messages);
 
-  // Update conversation
+  // Update or reconstruct conversation
   const convos = getConversations();
-  const conv = convos.find((c) => c.id === params.conversationId);
+  let conv = convos.find(
+    (c) =>
+      c.id === params.conversationId ||
+      (c.participants.includes(params.senderId) && c.participants.includes(params.recipientId))
+  );
   if (conv) {
     conv.lastMessage = params.text;
     conv.lastMessageTimestamp = now;
-    conv.unreadCount[params.recipientId] = (conv.unreadCount[params.recipientId] || 0) + 1;
-    saveToStorage(STORAGE_KEYS.CONVERSATIONS, convos);
+    conv.unreadCount = {
+      ...(conv.unreadCount || {}),
+      [params.recipientId]: ((conv.unreadCount || {})[params.recipientId] || 0) + 1,
+    };
+  } else {
+    conv = {
+      id: params.conversationId,
+      participants: [params.senderId, params.recipientId],
+      participantMeta: {
+        [params.senderId]: {
+          name: resolvedName,
+          role: resolvedRole,
+          avatar: sender?.avatar || '',
+          email: sender?.email || '',
+        },
+        [params.recipientId]: {
+          name: recipient?.name || 'User',
+          role: recipient?.role || 'publisher',
+          avatar: recipient?.avatar || '',
+          email: recipient?.email || '',
+        },
+      },
+      lastMessage: params.text,
+      lastMessageTimestamp: now,
+      unreadCount: { [params.senderId]: 0, [params.recipientId]: 1 },
+    };
+    convos.unshift(conv);
   }
+  saveToStorage(STORAGE_KEYS.CONVERSATIONS, convos);
 
   notifyListeners();
+  void syncChatToServer({ conversation: conv, message: newMsg });
   return newMsg;
 }
 
@@ -3002,9 +3092,10 @@ export function getOrCreateConversation(user1Id: string, user2Id: string): Conve
     const users = getAllUsers();
     const u1 = users.find((u) => u.id === user1Id);
     const u2 = users.find((u) => u.id === user2Id);
+    const canonicalId = `conv_${[user1Id, user2Id].sort().join('__')}`;
 
     conv = {
-      id: `conv_${user1Id}_${user2Id}`,
+      id: canonicalId,
       participants: [user1Id, user2Id],
       participantMeta: {
         [user1Id]: {
@@ -3027,6 +3118,7 @@ export function getOrCreateConversation(user1Id: string, user2Id: string): Conve
     convos.unshift(conv);
     saveToStorage(STORAGE_KEYS.CONVERSATIONS, convos);
     notifyListeners();
+    void syncChatToServer({ conversation: conv });
   }
 
   return conv;
@@ -3471,6 +3563,7 @@ export async function syncConfigToServer(): Promise<void> {
         deletedManagers,
         registrationMode: settings.registrationMode,
         autoDailyMidnightReset: settings.autoDailyMidnightReset !== false,
+        platformSettings: settings,
       }),
     });
   } catch {
@@ -3574,19 +3667,23 @@ export async function pullServerEvents(): Promise<void> {
         }
         const serverTs = su.updatedAt ? Date.parse(su.updatedAt) : 0;
         const localTs = lu.updatedAt ? Date.parse(lu.updatedAt) : 0;
+        const isSuperAdmin = lu.id === 'user_admin' || lu.role === 'super_admin';
         const statusDiffers = su.status !== lu.status || su.role !== lu.role;
-        if (serverTs > localTs || statusDiffers) {
-          const isSuperAdmin = lu.id === 'user_admin' || lu.role === 'super_admin';
+        const profileDiffers = (su.avatar || '') !== (lu.avatar || '') || (su.name || '') !== (lu.name || '');
+        if (serverTs > localTs || statusDiffers || (isSuperAdmin && profileDiffers && serverTs >= localTs)) {
           localUsers[idx] = isSuperAdmin
             ? {
                 ...lu,
                 ...su,
                 id: 'user_admin',
                 role: 'super_admin',
-                name: 'MD Azizul Pramanik',
+                name: su.name || lu.name || 'MD Azizul Pramanik',
                 email: 'clickdealeradmin@gmail.com',
-                avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
-                password: lu.password || 'Clickdealeradmin@#7080',
+                avatar:
+                  su.avatar ||
+                  lu.avatar ||
+                  INITIAL_PLATFORM_SETTINGS.adminProfile.photo,
+                password: su.password || lu.password || 'Clickdealeradmin@#7080',
               }
             : { ...lu, ...su };
           usersModified = true;
@@ -3661,19 +3758,73 @@ export async function pullServerEvents(): Promise<void> {
       changed = true;
     }
 
-    // 0d. Sync registration mode & Admin offer/smartlink catalog for non-admin browsers
-    if (payload.registrationMode === 'auto_approval' || payload.registrationMode === 'manual_approval') {
-      const settings = getPlatformSettings();
-      if (settings.registrationMode !== payload.registrationMode) {
+    // 0d. Sync platform settings (brandLogo, brandName, brandTagline, adminProfile photo, registrationMode, etc.)
+    const authUser = getAuthenticatedUser();
+    const localSettings = getPlatformSettings();
+    const serverSettings =
+      payload.platformSettings && typeof payload.platformSettings === 'object'
+        ? (payload.platformSettings as Partial<PlatformSettings>)
+        : undefined;
+
+    if (serverSettings) {
+      const serverSettingsTs = serverSettings.updatedAt ? Date.parse(serverSettings.updatedAt) : 0;
+      const localSettingsTs = localSettings.updatedAt ? Date.parse(localSettings.updatedAt) : 0;
+      const shouldAdoptServerSettings =
+        authUser?.role !== 'super_admin' || !localSettingsTs || serverSettingsTs > localSettingsTs;
+
+      if (shouldAdoptServerSettings) {
+        const mergedSettings: PlatformSettings = {
+          ...localSettings,
+          ...serverSettings,
+          adminProfile: {
+            ...localSettings.adminProfile,
+            ...(serverSettings.adminProfile || {}),
+          },
+          registrationMode:
+            payload.registrationMode === 'auto_approval' || payload.registrationMode === 'manual_approval'
+              ? payload.registrationMode
+              : serverSettings.registrationMode || localSettings.registrationMode,
+        };
+        if (JSON.stringify(mergedSettings) !== JSON.stringify(localSettings)) {
+          saveToStorage(STORAGE_KEYS.SETTINGS, mergedSettings);
+          changed = true;
+        }
+      }
+    } else if (payload.registrationMode === 'auto_approval' || payload.registrationMode === 'manual_approval') {
+      if (localSettings.registrationMode !== payload.registrationMode) {
         saveToStorage(STORAGE_KEYS.SETTINGS, {
-          ...settings,
+          ...localSettings,
           registrationMode: payload.registrationMode,
         });
         changed = true;
       }
     }
 
-    const authUser = getAuthenticatedUser();
+    // Also keep settings.adminProfile aligned with server Super Admin user avatar/name if newer
+    const serverSuperAdmin = serverUsers.find((u) => u.id === 'user_admin' || u.role === 'super_admin');
+    if (serverSuperAdmin) {
+      const currentSettingsAfterMerge = getPlatformSettings();
+      const adminTs = serverSuperAdmin.updatedAt ? Date.parse(serverSuperAdmin.updatedAt) : 0;
+      const settingsTs = currentSettingsAfterMerge.updatedAt
+        ? Date.parse(currentSettingsAfterMerge.updatedAt)
+        : 0;
+      if (
+        (authUser?.role !== 'super_admin' || !settingsTs || adminTs > settingsTs) &&
+        serverSuperAdmin.avatar &&
+        currentSettingsAfterMerge.adminProfile?.photo !== serverSuperAdmin.avatar
+      ) {
+        saveToStorage(STORAGE_KEYS.SETTINGS, {
+          ...currentSettingsAfterMerge,
+          adminProfile: {
+            ...currentSettingsAfterMerge.adminProfile,
+            photo: serverSuperAdmin.avatar,
+            fullName: serverSuperAdmin.name || currentSettingsAfterMerge.adminProfile.fullName,
+          },
+        });
+        changed = true;
+      }
+    }
+
     if (payload.hasAdminSyncedCatalog && authUser?.role !== 'super_admin') {
       if (serverOffers && serverOffers.length > 0) {
         const localOffers = getAllOffers();
@@ -3816,12 +3967,111 @@ export async function pullServerEvents(): Promise<void> {
       changed = true;
     }
 
+    // 3. Merge server Live Chat conversations & messages
+    const serverConvos: Conversation[] = Array.isArray(payload.conversations) ? payload.conversations : [];
+    const serverMessages: LiveChatMessage[] = Array.isArray(payload.messages) ? payload.messages : [];
+
+    if (serverConvos.length > 0) {
+      const localConvos = getConversations();
+      let convModified = false;
+      serverConvos.forEach((sc) => {
+        if (!sc?.id || !Array.isArray(sc.participants)) return;
+        const pSet = new Set(sc.participants);
+        const idx = localConvos.findIndex(
+          (lc) =>
+            lc.id === sc.id ||
+            (lc.participants.length === pSet.size && lc.participants.every((p) => pSet.has(p)))
+        );
+        if (idx === -1) {
+          localConvos.push(sc);
+          convModified = true;
+        } else {
+          const lc = localConvos[idx];
+          const sTs = sc.lastMessageTimestamp ? Date.parse(sc.lastMessageTimestamp) : 0;
+          const lTs = lc.lastMessageTimestamp ? Date.parse(lc.lastMessageTimestamp) : 0;
+          if (sTs > lTs || lc.id !== sc.id) {
+            localConvos[idx] = {
+              ...lc,
+              ...sc,
+              participantMeta: { ...(lc.participantMeta || {}), ...(sc.participantMeta || {}) },
+              lastMessage: sTs >= lTs ? sc.lastMessage : lc.lastMessage,
+              lastMessageTimestamp: sTs >= lTs ? sc.lastMessageTimestamp : lc.lastMessageTimestamp,
+            };
+            convModified = true;
+          }
+        }
+      });
+      if (convModified) {
+        localConvos.sort(
+          (a, b) => Date.parse(b.lastMessageTimestamp || '0') - Date.parse(a.lastMessageTimestamp || '0')
+        );
+        saveToStorage(STORAGE_KEYS.CONVERSATIONS, localConvos);
+        changed = true;
+      }
+    }
+
+    if (serverMessages.length > 0) {
+      const localMsgs = getMessages();
+      const existingMsgIds = new Set(localMsgs.map((m) => m.id));
+      const newMsgs = serverMessages.filter((m) => m?.id && !existingMsgIds.has(m.id));
+      if (newMsgs.length > 0) {
+        const mergedMsgs = [...localMsgs, ...newMsgs].sort(
+          (a, b) => Date.parse(a.timestamp || '0') - Date.parse(b.timestamp || '0')
+        );
+        saveToStorage(STORAGE_KEYS.MESSAGES, mergedMsgs.slice(-2000));
+        changed = true;
+      }
+    }
+
     if (changed) {
       notifyListeners();
     }
   } catch {
     // Ignore transient network errors
   }
+}
+
+export function getPublicNetworkStats(): {
+  totalUsers: number;
+  totalManagers: number;
+  totalPaidUSD: number;
+  totalCountries: number;
+} {
+  const users = getAllUsers();
+  const managers = getAllManagers();
+  const payments = getPaymentRequests();
+  const offers = getAllOffers();
+
+  const totalUsers = users.filter((u) => u.role === 'publisher').length;
+  const managerIdSet = new Set<string>([
+    ...users.filter((u) => u.role === 'manager').map((u) => u.id),
+    ...managers.map((m) => m.userId || m.id),
+  ]);
+  const totalManagers = managerIdSet.size;
+
+  const userPaidSum = users
+    .filter((u) => u.role !== 'super_admin')
+    .reduce((sum, u) => sum + Number(u.balance?.paid || 0), 0);
+  const paymentPaidSum = payments
+    .filter((p) => p.status === 'paid' || p.status === 'approved')
+    .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+
+  const countrySet = new Set<string>();
+  offers
+    .filter((o) => o.status === 'active')
+    .forEach((o) => {
+      (o.countries || []).forEach((c) => {
+        const clean = String(c || '').trim().toUpperCase();
+        if (clean) countrySet.add(clean);
+      });
+    });
+
+  return {
+    totalUsers,
+    totalManagers,
+    totalPaidUSD: Number(Math.max(userPaidSum, paymentPaidSum).toFixed(2)),
+    totalCountries: countrySet.size,
+  };
 }
 
 export function resetDatabase() {

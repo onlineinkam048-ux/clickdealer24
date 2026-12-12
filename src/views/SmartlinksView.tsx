@@ -4,7 +4,6 @@ import {
   Search,
   Filter,
   Plus,
-  ExternalLink,
   Copy,
   Check,
   Globe,
@@ -22,7 +21,6 @@ import {
   Edit2,
   Trash2,
   X,
-  Play,
   RotateCw,
   Sparkles,
   CheckCircle,
@@ -42,7 +40,6 @@ import {
   saveSmartlink,
   deleteSmartlink,
   subscribeToStore,
-  recordClick,
   getAllClicks,
   getAllConversions,
   getAllUsers,
@@ -76,7 +73,6 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
   const [sub2, setSub2] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
   const [viewLayout, setViewLayout] = useState<'stacked' | 'grid'>('stacked');
-  const [testClickSuccess, setTestClickSuccess] = useState<string | null>(null);
 
   // Details Modal
   const [selectedForDetails, setSelectedForDetails] = useState<Smartlink | null>(null);
@@ -387,7 +383,6 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
     setSelectedForLink(sl);
     setSub1('');
     setSub2('');
-    setTestClickSuccess(null);
   };
 
   const handleRequestSmartlinkAccess = () => {
@@ -426,22 +421,6 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
     navigator.clipboard.writeText(url);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2200);
-  };
-
-  const handleSimulateClick = (sl: Smartlink) => {
-    const pubId = liveUser.id;
-    recordClick({
-      offerId: sl.id,
-      publisherId: pubId,
-      sub1: sub1.trim() || 'smartlink_test',
-      sub2: sub2.trim() || 'web',
-      device: 'Desktop Chrome',
-      trafficSource: 'Direct / Smartlink Dynamic Router',
-    });
-    setTestClickSuccess(
-      `✓ Test Click Recorded for your account (${liveUser.name})! Click ID logged in Click Tracking.`
-    );
-    setTimeout(() => setTestClickSuccess(null), 5000);
   };
 
   const toggleArrayItem = (list: string[], item: string, setter: (val: string[]) => void) => {
@@ -1237,13 +1216,6 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
               </div>
             </div>
 
-            {testClickSuccess && (
-              <div className="p-3 bg-emerald-950/60 border border-emerald-500/40 rounded-xl text-xs text-emerald-300 flex items-start gap-2">
-                <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <span>{testClickSuccess}</span>
-              </div>
-            )}
-
             <div className="space-y-4 text-xs">
               {/* Sub-ID tracking parameters */}
               <div className="grid grid-cols-2 gap-3">
@@ -1334,26 +1306,7 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
-              <div className="flex items-center gap-2">
-                <a
-                  href={getGeneratedUrl(selectedForLink)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-1.5 px-3 py-2 bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-200 border border-indigo-500/40 rounded-xl text-xs font-semibold transition"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Open Live Redirect</span>
-                </a>
-                <button
-                  onClick={() => handleSimulateClick(selectedForLink)}
-                  className="flex items-center gap-1.5 px-3 py-2 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 rounded-xl text-xs font-semibold transition"
-                >
-                  <Play className="w-3.5 h-3.5 fill-current" />
-                  <span>Simulate Click</span>
-                </button>
-              </div>
-
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800/80">
               <button
                 onClick={() => setSelectedForLink(null)}
                 className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-medium"

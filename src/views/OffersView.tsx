@@ -1898,16 +1898,7 @@ export const OffersView: React.FC<OffersViewProps> = ({ currentUser: initialUser
                 </p>
               </div>
 
-              <div className="flex items-center justify-between pt-3">
-                <a
-                  href={buildOfferTrackingUrl(activeOfferForLink.id, sub1, sub2)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-3 py-2 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 rounded-lg text-xs font-semibold flex items-center space-x-1.5"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Open / Test Redirect</span>
-                </a>
+              <div className="flex items-center justify-end pt-3">
                 <button
                   onClick={() => setActiveOfferForLink(null)}
                   className="px-4 py-2 bg-slate-800 text-slate-300 rounded-lg font-medium"

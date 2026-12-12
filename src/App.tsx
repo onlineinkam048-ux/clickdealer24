@@ -7,6 +7,7 @@ import {
   syncConfigToServer,
   pullServerEvents,
   checkDailyResetAsiaDhaka,
+  getPlatformSettings,
   STORAGE_KEYS,
 } from './lib/storage';
 import { Navbar } from './components/Navbar';
@@ -50,20 +51,37 @@ export default function App() {
   // Direct chat trigger from other tables
   const [directChatUserId, setDirectChatUserId] = useState<string | undefined>(undefined);
 
-  // Subscribe to reactive store changes
+  // Subscribe to reactive store changes & keep browser title/favicon aligned with Admin branding
   useEffect(() => {
+    const applyBrandMeta = () => {
+      const s = getPlatformSettings();
+      if (s.brandName) {
+        document.title = `${s.brandName} — ${s.brandTagline || 'Performance Affiliate Network'}`;
+      }
+      if (s.brandLogo) {
+        let iconLink = document.querySelector("link[rel~='icon']") as HTMLLinkElement | null;
+        if (!iconLink) {
+          iconLink = document.createElement('link');
+          iconLink.rel = 'icon';
+          document.head.appendChild(iconLink);
+        }
+        iconLink.href = s.brandLogo;
+      }
+    };
+    applyBrandMeta();
     const unsubscribe = subscribeToStore(() => {
       setCurrentUser(getAuthenticatedUser());
+      applyBrandMeta();
     });
     return () => unsubscribe();
   }, []);
 
-  // Pull server state & poll live HTTP clicks/postbacks/users/managers
+  // Pull server state FIRST (so saved server logo/avatar/users are never overwritten), then sync & poll
   useEffect(() => {
     checkDailyResetAsiaDhaka();
     const authUser = getAuthenticatedUser();
     if (authUser?.role === 'super_admin') {
-      void syncConfigToServer().then(() => pullServerEvents());
+      void pullServerEvents().then(() => syncConfigToServer());
     } else {
       void pullServerEvents();
     }
@@ -85,10 +103,10 @@ export default function App() {
     };
   }, []);
 
-  // When Super Admin logs in, push Admin catalog/managers/settings and pull newly registered users
+  // When Super Admin logs in, pull latest server users/settings first then ensure catalog/settings are synced
   useEffect(() => {
     if (currentUser?.role === 'super_admin') {
-      void syncConfigToServer().then(() => pullServerEvents());
+      void pullServerEvents().then(() => syncConfigToServer());
     }
   }, [currentUser?.id, currentUser?.role]);
 
@@ -104,20 +122,25 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Check if visitor arrived via a referral or signup link (e.g. ?ref=ADMIN100, ?signup=1, /register)
-  const [isReferralLanding, setIsReferralLanding] = useState(() => {
+  // Check if visitor arrived via a referral, signup, or login link (e.g. ?ref=ADMIN100, ?signup=1, ?login=1, /login, /register)
+  const [authPageMode, setAuthPageMode] = useState<'login' | 'register' | null>(() => {
     try {
       const params = new URLSearchParams(window.location.search);
-      return Boolean(
+      if (params.get('login') || window.location.pathname === '/login') return 'login';
+      if (
         params.get('ref') ||
-          params.get('ref_code') ||
-          params.get('signup') ||
-          window.location.pathname === '/register' ||
-          window.location.pathname === '/signup'
-      );
+        params.get('ref_code') ||
+        params.get('signup') ||
+        params.get('register') ||
+        window.location.pathname === '/register' ||
+        window.location.pathname === '/signup'
+      ) {
+        return 'register';
+      }
     } catch {
-      return false;
+      return null;
     }
+    return null;
   });
 
   const handleStartChatWithUser = (targetUserId: string) => {
@@ -236,15 +259,15 @@ export default function App() {
     }
   };
 
-  // DEDICATED REFERRAL REGISTRATION VIEW (If arrived via ?ref=...):
-  if (isReferralLanding) {
+  // DEDICATED SIGN UP / LOGIN STANDALONE VIEW (When guest chooses Sign Up or Login):
+  if (!currentUser && authPageMode) {
     return (
       <AuthModal
         isOpen={true}
         isDedicatedPage={true}
-        initialMode="register"
+        initialMode={authPageMode}
         onClose={() => {
-          setIsReferralLanding(false);
+          setAuthPageMode(null);
           try {
             window.history.replaceState({}, '', '/');
           } catch {
@@ -253,7 +276,7 @@ export default function App() {
         }}
         onSuccessLogin={(u) => {
           setCurrentUser(u);
-          setIsReferralLanding(false);
+          setAuthPageMode(null);
           setActiveView('dashboard');
           try {
             window.history.replaceState({}, '', '/');
@@ -265,16 +288,12 @@ export default function App() {
     );
   }
 
-  // PROFESSIONAL LANDING PAGE VIEW (If not logged in):
+  // PROFESSIONAL LANDING PAGE VIEW (When not logged in and not in auth screen):
   if (!currentUser) {
     return (
       <LandingPageView
-        onLoginClick={() => {
-          // Open login modal
-        }}
-        onRegisterClick={() => {
-          // Open register modal
-        }}
+        onLoginClick={() => setAuthPageMode('login')}
+        onRegisterClick={() => setAuthPageMode('register')}
         onSuccessLogin={(u) => {
           setCurrentUser(u);
           setActiveView('dashboard');

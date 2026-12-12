@@ -39,7 +39,8 @@ export const LiveChatView: React.FC<LiveChatViewProps> = ({
   const [messages, setMessages] = useState<LiveChatMessage[]>([]);
   const [messageText, setMessageText] = useState('');
   const [search, setSearch] = useState('');
-  const [attachmentName, setAttachmentName] = useState<string | null>(null);
+  const [attachment, setAttachment] = useState<{ name: string; url: string } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [allUsers, setAllUsers] = useState<User[]>(() => getAllUsers());
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -68,25 +69,34 @@ export const LiveChatView: React.FC<LiveChatViewProps> = ({
       return allUsers.filter((u) => u.id !== currentUser.id);
     }
     if (currentUser.role === 'publisher') {
-      // Publisher can only chat with assigned manager and admins
+      // Publisher can chat with assigned/referring manager and super admins
       return allUsers.filter(
         (u) =>
           u.id === currentUser.assignedManagerId ||
+          u.id === currentUser.referredByManagerId ||
           u.role === 'super_admin'
       );
     }
     if (currentUser.role === 'manager') {
-      // Manager can only chat with assigned publishers and admins
+      // Manager can chat with assigned/referred publishers and super admins
       return allUsers.filter(
         (u) =>
           u.assignedManagerId === currentUser.id ||
+          u.referredByManagerId === currentUser.id ||
           u.role === 'super_admin'
       );
     }
     return [];
-  }, [allUsers, currentUser.id, currentUser.role, currentUser.assignedManagerId, isSuperAdmin]);
+  }, [
+    allUsers,
+    currentUser.id,
+    currentUser.role,
+    currentUser.assignedManagerId,
+    currentUser.referredByManagerId,
+    isSuperAdmin,
+  ]);
 
-  // Initialize active conversation safely without triggering update loops
+  // Initialize active conversation safely and auto-open first channel if user has no chats yet
   useEffect(() => {
     if (initialTargetUserId && initialTargetUserId !== currentUser.id) {
       const isAuthorized = availableChatTargets.some((t: User) => t.id === initialTargetUserId);
@@ -102,14 +112,42 @@ export const LiveChatView: React.FC<LiveChatViewProps> = ({
           setConversations(getConversations());
           setActiveConvId(conv.id);
         }
+        return;
       }
-    } else if (myConversations.length > 0) {
-      setActiveConvId((prev) => (prev ? prev : myConversations[0].id));
     }
-  }, [initialTargetUserId, currentUser.id, availableChatTargets, myConversations]);
+
+    if (myConversations.length > 0) {
+      setActiveConvId((prev) =>
+        prev && myConversations.some((c) => c.id === prev) ? prev : myConversations[0].id
+      );
+    } else if (availableChatTargets.length > 0) {
+      // Auto-create initial conversation (prefer assigned manager or super_admin)
+      const preferredTarget =
+        availableChatTargets.find(
+          (u) => u.id === currentUser.assignedManagerId || u.id === currentUser.referredByManagerId
+        ) ||
+        availableChatTargets.find((u) => u.role === 'super_admin') ||
+        availableChatTargets[0];
+      if (preferredTarget) {
+        const conv = getOrCreateConversation(currentUser.id, preferredTarget.id);
+        setConversations(getConversations());
+        setActiveConvId(conv.id);
+      }
+    }
+  }, [
+    initialTargetUserId,
+    currentUser.id,
+    currentUser.assignedManagerId,
+    currentUser.referredByManagerId,
+    availableChatTargets,
+    myConversations,
+  ]);
 
   useEffect(() => {
-    if (!activeConvId) return;
+    if (!activeConvId) {
+      setMessages([]);
+      return;
+    }
     setMessages(getMessages(activeConvId));
     const timer = window.setTimeout(() => {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -119,27 +157,45 @@ export const LiveChatView: React.FC<LiveChatViewProps> = ({
 
   const activeConv = myConversations.find((c) => c.id === activeConvId);
 
-  // Find recipient in active conversation
-  const recipientId = activeConv?.participants.find((p) => p !== currentUser.id) || '';
+  // Find recipient in active conversation (fallback to first available target so Send works reliably)
+  const recipientId =
+    activeConv?.participants.find((p) => p !== currentUser.id) ||
+    availableChatTargets[0]?.id ||
+    '';
   const recipientUser = allUsers.find((u) => u.id === recipientId);
 
   const handleSendMessage = (e: React.FormEvent) => {
     e.preventDefault();
-    if ((!messageText.trim() && !attachmentName) || !activeConvId || !recipientId) return;
+    const cleanText = messageText.trim();
+    if (!cleanText && !attachment) return;
+
+    let targetConvId = activeConvId;
+    let targetRecipientId = activeConv?.participants.find((p) => p !== currentUser.id) || recipientId;
+
+    if (!targetConvId) {
+      const fallbackTarget = availableChatTargets[0];
+      if (!fallbackTarget) return;
+      const created = getOrCreateConversation(currentUser.id, fallbackTarget.id);
+      targetConvId = created.id;
+      targetRecipientId = fallbackTarget.id;
+      setActiveConvId(created.id);
+    }
+
+    if (!targetRecipientId) return;
 
     sendChatMessage({
-      conversationId: activeConvId,
+      conversationId: targetConvId,
       senderId: currentUser.id,
-      recipientId: recipientId,
-      text: messageText.trim() || 'Attached file document',
-      attachmentName: attachmentName || undefined,
-      attachmentUrl: attachmentName ? 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=800' : undefined,
+      recipientId: targetRecipientId,
+      text: cleanText || (attachment ? `Sent attachment: ${attachment.name}` : ''),
+      attachmentName: attachment?.name,
+      attachmentUrl: attachment?.url,
     });
 
     setMessageText('');
-    setAttachmentName(null);
+    setAttachment(null);
     setConversations(getConversations());
-    setMessages(getMessages(activeConvId));
+    setMessages(getMessages(targetConvId));
 
     setTimeout(() => {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -155,8 +211,22 @@ export const LiveChatView: React.FC<LiveChatViewProps> = ({
     setActiveConvId(conv.id);
   };
 
-  const handleAttachMockFile = () => {
-    setAttachmentName('traffic_stats_screenshot.png');
+  const handleFileAttach = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      alert('Please select a file under 2MB.');
+      e.target.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      if (typeof reader.result === 'string') {
+        setAttachment({ name: file.name, url: reader.result });
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
   };
 
   return (
@@ -213,12 +283,15 @@ export const LiveChatView: React.FC<LiveChatViewProps> = ({
             const isSelected = conv.id === activeConvId;
             const otherParticipantId =
               conv.participants.find((p) => p !== currentUser.id) || conv.participants[0];
+            const liveOtherUser = allUsers.find((u) => u.id === otherParticipantId);
             const meta = conv.participantMeta[otherParticipantId] || {
               name: 'Support Agent',
               role: 'super_admin',
               avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200',
               email: 'clickdealeradmin@gmail.com',
             };
+            const displayAvatar = liveOtherUser?.avatar || meta.avatar;
+            const displayName = liveOtherUser?.name || meta.name;
 
             return (
               <div
@@ -230,15 +303,15 @@ export const LiveChatView: React.FC<LiveChatViewProps> = ({
               >
                 <div className="relative shrink-0">
                   <img
-                    src={meta.avatar}
-                    alt={meta.name}
+                    src={displayAvatar}
+                    alt={displayName}
                     className="w-9 h-9 rounded-full object-cover border border-slate-700"
                   />
                   <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-slate-900 bg-emerald-500" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between">
-                    <p className="text-xs font-bold text-slate-200 truncate">{meta.name}</p>
+                    <p className="text-xs font-bold text-slate-200 truncate">{displayName}</p>
                     <span className="text-[10px] text-slate-500 font-mono">
                       {new Date(conv.lastMessageTimestamp).toLocaleTimeString([], {
                         hour: '2-digit',
@@ -285,57 +358,87 @@ export const LiveChatView: React.FC<LiveChatViewProps> = ({
 
         {/* Messages Stream */}
         <div className="flex-1 overflow-y-auto p-4 space-y-3">
-          {messages.map((msg) => {
-            const isMe = msg.senderId === currentUser.id;
-            return (
-              <div
-                key={msg.id}
-                className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} max-w-full`}
-              >
+          {!recipientId ? (
+            <div className="h-full flex flex-col items-center justify-center text-center text-slate-400 px-4">
+              <MessageSquare className="w-8 h-8 text-indigo-400/60 mb-2" />
+              <p className="text-xs font-semibold text-slate-300">কোনো চ্যাট রিসিপিয়েন্ট পাওয়া যায়নি</p>
+              <p className="text-[11px] text-slate-500 mt-1">
+                নতুন ইউজার বা ম্যানেজার একাউন্ট যুক্ত হলে এখান থেকে সরাসরি মেসেজ পাঠাতে পারবেন।
+              </p>
+            </div>
+          ) : (
+            messages.map((msg) => {
+              const isMe = msg.senderId === currentUser.id;
+              return (
                 <div
-                  className={`max-w-[75%] rounded-2xl px-4 py-2.5 text-xs shadow-md ${
-                    isMe
-                      ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-br-none'
-                      : 'bg-slate-800/90 text-slate-200 border border-slate-700/80 rounded-bl-none'
-                  }`}
+                  key={msg.id}
+                  className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} max-w-full`}
                 >
-                  {!isMe && (
-                    <p className="text-[10px] font-bold text-indigo-300 mb-1">
-                      {msg.senderName} ({msg.senderRole})
-                    </p>
-                  )}
-                  <p className="leading-relaxed whitespace-pre-wrap">{msg.text}</p>
+                  <div
+                    className={`max-w-[75%] rounded-2xl px-4 py-2.5 text-xs shadow-md ${
+                      isMe
+                        ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-br-none'
+                        : 'bg-slate-800/90 text-slate-200 border border-slate-700/80 rounded-bl-none'
+                    }`}
+                  >
+                    {!isMe && (
+                      <p className="text-[10px] font-bold text-indigo-300 mb-1">
+                        {msg.senderName} ({msg.senderRole})
+                      </p>
+                    )}
+                    <p className="leading-relaxed whitespace-pre-wrap">{msg.text}</p>
 
-                  {msg.attachmentUrl && (
-                    <div className="mt-2 p-2 rounded-xl bg-black/30 border border-white/10 flex items-center space-x-2">
-                      <FileText className="w-4 h-4 text-indigo-300" />
-                      <span className="text-[11px] underline truncate">{msg.attachmentName}</span>
-                    </div>
-                  )}
+                    {msg.attachmentUrl && (
+                      msg.attachmentUrl.startsWith('data:image/') ? (
+                        <div className="mt-2 rounded-xl overflow-hidden border border-white/10">
+                          <img
+                            src={msg.attachmentUrl}
+                            alt={msg.attachmentName || 'Attachment'}
+                            className="max-h-48 w-auto object-contain bg-black/30"
+                          />
+                        </div>
+                      ) : (
+                        <div className="mt-2 p-2 rounded-xl bg-black/30 border border-white/10 flex items-center space-x-2">
+                          <FileText className="w-4 h-4 text-indigo-300" />
+                          <a
+                            href={msg.attachmentUrl}
+                            download={msg.attachmentName || 'attachment'}
+                            className="text-[11px] underline truncate"
+                          >
+                            {msg.attachmentName || 'Attachment'}
+                          </a>
+                        </div>
+                      )
+                    )}
+                  </div>
+                  <div className="flex items-center space-x-1 text-[10px] text-slate-500 mt-1 px-1">
+                    <span>
+                      {new Date(msg.timestamp).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                    {isMe && <CheckCheck className="w-3 h-3 text-indigo-400" />}
+                  </div>
                 </div>
-                <div className="flex items-center space-x-1 text-[10px] text-slate-500 mt-1 px-1">
-                  <span>
-                    {new Date(msg.timestamp).toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </span>
-                  {isMe && <CheckCheck className="w-3 h-3 text-indigo-400" />}
-                </div>
-              </div>
-            );
-          })}
+              );
+            })
+          )}
           <div ref={messagesEndRef} />
         </div>
 
         {/* Attachment preview if selected */}
-        {attachmentName && (
+        {attachment && (
           <div className="px-4 py-1.5 bg-slate-900 border-t border-slate-800 flex items-center justify-between text-xs text-indigo-300">
-            <span className="flex items-center space-x-1.5">
-              <Paperclip className="w-3.5 h-3.5" />
-              <span>Attached: {attachmentName}</span>
+            <span className="flex items-center space-x-1.5 truncate">
+              <Paperclip className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Attached: {attachment.name}</span>
             </span>
-            <button onClick={() => setAttachmentName(null)} className="text-slate-400 hover:text-white">
+            <button
+              type="button"
+              onClick={() => setAttachment(null)}
+              className="text-slate-400 hover:text-white ml-2"
+            >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -343,10 +446,18 @@ export const LiveChatView: React.FC<LiveChatViewProps> = ({
 
         {/* Message Input Box */}
         <form onSubmit={handleSendMessage} className="p-3 border-t border-slate-800 bg-slate-950/80 flex items-center space-x-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*,.pdf,.txt"
+            onChange={handleFileAttach}
+            className="hidden"
+          />
           <button
             type="button"
-            onClick={handleAttachMockFile}
-            className="p-2 text-slate-400 hover:text-indigo-400 rounded-lg hover:bg-slate-800 transition-colors"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={!recipientId}
+            className="p-2 text-slate-400 hover:text-indigo-400 disabled:opacity-40 rounded-lg hover:bg-slate-800 transition-colors"
             title="Attach Screenshot / Proof"
           >
             <Paperclip className="w-4 h-4" />
@@ -356,14 +467,21 @@ export const LiveChatView: React.FC<LiveChatViewProps> = ({
             type="text"
             value={messageText}
             onChange={(e) => setMessageText(e.target.value)}
-            placeholder={`Message ${recipientUser?.name || 'chat'}...`}
-            className="flex-1 px-3.5 py-2 bg-slate-900 border border-slate-800 rounded-xl text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
+            disabled={!recipientId}
+            placeholder={
+              recipientUser
+                ? `Message ${recipientUser.name}...`
+                : recipientId
+                ? 'Type your message...'
+                : 'No recipient selected...'
+            }
+            className="flex-1 px-3.5 py-2 bg-slate-900 border border-slate-800 rounded-xl text-xs text-slate-200 focus:border-indigo-500 focus:outline-none disabled:opacity-50"
           />
 
           <button
             type="submit"
-            disabled={!messageText.trim() && !attachmentName}
-            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white rounded-xl text-xs font-semibold flex items-center space-x-1.5 transition-colors shadow-md shadow-indigo-600/30"
+            disabled={!recipientId || (!messageText.trim() && !attachment)}
+            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white rounded-xl text-xs font-semibold flex items-center space-x-1.5 transition-colors shadow-md shadow-indigo-600/30 cursor-pointer disabled:cursor-not-allowed"
           >
             <Send className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Send</span>

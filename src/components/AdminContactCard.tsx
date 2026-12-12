@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Send, MessageCircle, Mail, Shield, Check, Edit2, ExternalLink, MapPin, Phone } from 'lucide-react';
-import { getPlatformSettings, updatePlatformSettings } from '../lib/storage';
+import { getPlatformSettings, updatePlatformSettings, subscribeToStore } from '../lib/storage';
 import { User } from '../types';
 
 interface AdminContactCardProps {
@@ -9,10 +9,18 @@ interface AdminContactCardProps {
 }
 
 export const AdminContactCard: React.FC<AdminContactCardProps> = ({ currentUser, compact = false }) => {
-  const [settings, setSettings] = useState(getPlatformSettings());
+  const [settings, setSettings] = useState(() => getPlatformSettings());
   const [isEditing, setIsEditing] = useState(false);
   const [formData, setFormData] = useState(settings.adminProfile);
   const isSuperAdmin = currentUser.role === 'super_admin';
+
+  useEffect(() => {
+    const unsub = subscribeToStore(() => {
+      const latest = getPlatformSettings();
+      setSettings(latest);
+    });
+    return () => unsub();
+  }, []);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -122,7 +130,12 @@ export const AdminContactCard: React.FC<AdminContactCardProps> = ({ currentUser,
 
         {isSuperAdmin && (
           <button
-            onClick={() => setIsEditing(!isEditing)}
+            onClick={() => {
+              if (!isEditing) {
+                setFormData(settings.adminProfile);
+              }
+              setIsEditing(!isEditing);
+            }}
             className="p-1.5 text-xs text-slate-400 hover:text-white rounded-lg bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 transition-colors"
             title="Edit Admin Support Details"
           >
@@ -147,14 +160,26 @@ export const AdminContactCard: React.FC<AdminContactCardProps> = ({ currentUser,
 
       {isEditing ? (
         <form onSubmit={handleSave} className="mt-4 pt-3 border-t border-slate-800 space-y-2.5 text-xs">
-          <div>
-            <label className="text-[10px] font-semibold text-slate-400">Admin Full Name</label>
-            <input
-              type="text"
-              value={formData.fullName}
-              onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-              className="w-full mt-1 px-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-slate-200"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div>
+              <label className="text-[10px] font-semibold text-slate-400">Admin Full Name</label>
+              <input
+                type="text"
+                value={formData.fullName}
+                onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
+                className="w-full mt-1 px-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-slate-200"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-semibold text-slate-400">Admin Photo URL</label>
+              <input
+                type="text"
+                value={formData.photo}
+                onChange={(e) => setFormData({ ...formData, photo: e.target.value })}
+                placeholder="https://..."
+                className="w-full mt-1 px-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-slate-200 font-mono"
+              />
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div>

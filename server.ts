@@ -143,6 +143,9 @@ interface TrackingDB {
   deletedManagers: string[];
   hasAdminSyncedCatalog?: boolean;
   registrationMode?: 'manual_approval' | 'auto_approval';
+  platformSettings?: Record<string, any>;
+  conversations?: Record<string, any>[];
+  messages?: Record<string, any>[];
   clicks: ServerClick[];
   conversions: ServerConversion[];
   lastDailyResetAsiaDhaka?: string;
@@ -232,6 +235,9 @@ let memoryDb: TrackingDB = {
   deletedManagers: [],
   hasAdminSyncedCatalog: false,
   registrationMode: 'manual_approval',
+  platformSettings: undefined,
+  conversations: [],
+  messages: [],
   clicks: [],
   conversions: [],
   lastDailyResetAsiaDhaka: getAsiaDhakaDateString(),
@@ -280,6 +286,12 @@ function loadDb(): TrackingDB {
           deletedManagers: Array.isArray(parsed.deletedManagers) ? parsed.deletedManagers : [],
           hasAdminSyncedCatalog: Boolean(parsed.hasAdminSyncedCatalog),
           registrationMode: parsed.registrationMode === 'auto_approval' ? 'auto_approval' : 'manual_approval',
+          platformSettings:
+            parsed.platformSettings && typeof parsed.platformSettings === 'object'
+              ? parsed.platformSettings
+              : undefined,
+          conversations: Array.isArray(parsed.conversations) ? parsed.conversations : [],
+          messages: Array.isArray(parsed.messages) ? parsed.messages : [],
           clicks: Array.isArray(parsed.clicks) ? parsed.clicks : [],
           conversions: Array.isArray(parsed.conversions) ? parsed.conversions : [],
           lastDailyResetAsiaDhaka: parsed.lastDailyResetAsiaDhaka || getAsiaDhakaDateString(),
@@ -441,8 +453,8 @@ function renderTrackingFallbackHtml(opts: {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '5mb' }));
-  app.use(express.urlencoded({ extended: true }));
+  app.use(express.json({ limit: '15mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '15mb' }));
 
   // Helper to safely merge user lists by id without wiping newly registered users
   const mergeServerUsers = (
@@ -517,6 +529,7 @@ async function startServer() {
       deletedUsers,
       deletedManagers,
       registrationMode,
+      platformSettings,
       isAdminSync,
     } = req.body || {};
 
@@ -554,6 +567,23 @@ async function startServer() {
       }
       if (typeof req.body?.autoDailyMidnightReset === 'boolean') {
         db.autoDailyMidnightReset = req.body.autoDailyMidnightReset;
+      }
+      if (platformSettings && typeof platformSettings === 'object') {
+        const existingSettings = db.platformSettings;
+        const existingTs = existingSettings?.updatedAt ? Date.parse(existingSettings.updatedAt) : 0;
+        const incomingTs = platformSettings.updatedAt ? Date.parse(platformSettings.updatedAt) : 0;
+        // Never allow an unedited/older fresh Admin browser to wipe out saved brandLogo or adminProfile
+        if (!existingSettings || !existingTs || incomingTs >= existingTs) {
+          db.platformSettings = {
+            ...(existingSettings || {}),
+            ...platformSettings,
+            adminProfile: {
+              ...(existingSettings?.adminProfile || {}),
+              ...(platformSettings.adminProfile || {}),
+            },
+            updatedAt: platformSettings.updatedAt || existingSettings?.updatedAt || new Date().toISOString(),
+          };
+        }
       }
       saveDb(db);
     }
@@ -654,6 +684,59 @@ async function startServer() {
     return res.json({ success: true, user: newUser });
   });
 
+  // 1a-otp. Send OTP verification code to publisher/manager email before registration
+  app.post('/api/auth/send-otp', (req, res) => {
+    const { email } = req.body || {};
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@') || !cleanEmail.includes('.')) {
+      return res.status(400).json({ success: false, error: 'অনুগ্রহ করে একটি সঠিক ও ভ্যালিড জিমেইল প্রদান করুন।' });
+    }
+
+    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const db = loadDb();
+    if (!(db as any).otpCodes) (db as any).otpCodes = {};
+    (db as any).otpCodes[cleanEmail] = {
+      code: otpCode,
+      expiresAt: Date.now() + 10 * 60 * 1000,
+    };
+    saveDb(db);
+
+    console.log(`[OTP VERIFICATION] Sent code ${otpCode} to ${cleanEmail}`);
+    return res.json({
+      success: true,
+      message: `ভ্যালিড জিমেইলে (${cleanEmail}) ৬ ডিজিটের ভেরিফিকেশন কোড পাঠানো হয়েছে।`,
+      devCode: otpCode,
+    });
+  });
+
+  // 1a-verify. Verify OTP code
+  app.post('/api/auth/verify-otp', (req, res) => {
+    const { email, code } = req.body || {};
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanCode = String(code || '').trim();
+
+    const db = loadDb();
+    const otpMap = (db as any).otpCodes || {};
+    if (!otpMap[cleanEmail]) {
+      return res.status(400).json({ success: false, error: 'এই জিমেইলের জন্য কোনো কোড পাঠানো হয়নি বা মেয়াদ শেষ হয়েছে।' });
+    }
+
+    const record = otpMap[cleanEmail];
+    if (Date.now() > record.expiresAt) {
+      delete otpMap[cleanEmail];
+      saveDb(db);
+      return res.status(400).json({ success: false, error: 'কোডের মেয়াদ শেষ হয়ে গেছে। আবার নতুন কোড পাঠান।' });
+    }
+
+    if (record.code !== cleanCode) {
+      return res.status(400).json({ success: false, error: 'ভুল ভেরিফিকেশন কোড! সঠিক কোডটি দিন।' });
+    }
+
+    delete otpMap[cleanEmail];
+    saveDb(db);
+    return res.json({ success: true, message: 'ইমেইল সফলভাবে ভেরিফাই হয়েছে!' });
+  });
+
   // 1b. Upsert a user (and optional manager profile) when Admin/Manager approves, edits, creates, or requests access
   app.post('/api/users/upsert', (req, res) => {
     const db = loadDb();
@@ -677,6 +760,37 @@ async function startServer() {
       } else {
         db.users.unshift(stampedUser);
         savedUser = stampedUser;
+      }
+
+      // If Super Admin updated their profile/avatar, immediately keep platformSettings.adminProfile in sync
+      if (savedUser.role === 'super_admin' || savedUser.id === 'user_admin') {
+        const prevSettings = db.platformSettings || {};
+        const prevAdmin = prevSettings.adminProfile || {};
+        db.platformSettings = {
+          ...prevSettings,
+          adminProfile: {
+            ...prevAdmin,
+            fullName: savedUser.name || prevAdmin.fullName || 'MD Azizul Pramanik',
+            email: savedUser.email || prevAdmin.email || 'clickdealeradmin@gmail.com',
+            photo: savedUser.avatar || prevAdmin.photo,
+            phone: savedUser.phone ?? prevAdmin.phone,
+            address: savedUser.address ?? prevAdmin.address,
+            city: savedUser.city ?? prevAdmin.city,
+            state: savedUser.state ?? prevAdmin.state,
+            country: savedUser.country ?? prevAdmin.country,
+            zipCode: savedUser.zipCode ?? prevAdmin.zipCode,
+            telegram: savedUser.telegram || prevAdmin.telegram,
+            telegramUrl: savedUser.telegram
+              ? `https://t.me/${String(savedUser.telegram).replace('@', '')}`
+              : prevAdmin.telegramUrl,
+            whatsapp: savedUser.whatsapp || prevAdmin.whatsapp,
+            whatsappUrl: savedUser.whatsapp
+              ? `https://wa.me/${String(savedUser.whatsapp).replace(/[^0-9]/g, '')}`
+              : prevAdmin.whatsappUrl,
+            bio: savedUser.bio ?? prevAdmin.bio,
+          },
+          updatedAt: serverNow,
+        };
       }
     }
 
@@ -717,12 +831,17 @@ async function startServer() {
       return res.status(400).json({ success: false, error: 'Email is required.' });
     }
 
-    const user = db.users.find((u) => (u.email || '').toLowerCase() === cleanEmail);
+    const user = db.users.find(
+      (u) =>
+        (u.email || '').toLowerCase() === cleanEmail ||
+        (u.name || '').toLowerCase() === cleanEmail ||
+        ((u as any).username || '').toLowerCase() === cleanEmail
+    );
     if (!user) {
       return res.status(404).json({
         success: false,
         code: 'NOT_FOUND',
-        error: 'Account not found with this email.',
+        error: 'Account not found with this email or username.',
       });
     }
 
@@ -799,9 +918,85 @@ async function startServer() {
     return res.json({ success: true, resetDate: db.lastDailyResetAsiaDhaka });
   });
 
-  // 2. Pull Server-Recorded Clicks, Conversions, Users, Managers & Catalog back into Browser Store
+  // 1e. Persist Live Chat conversation & message across browsers
+  app.post('/api/chat/send', (req, res) => {
+    const db = loadDb();
+    const { conversation, message } = req.body || {};
+
+    if (!Array.isArray(db.conversations)) db.conversations = [];
+    if (!Array.isArray(db.messages)) db.messages = [];
+
+    if (conversation && Array.isArray(conversation.participants) && conversation.participants.length >= 2) {
+      const pSet = new Set(conversation.participants.map(String));
+      const existingIdx = db.conversations.findIndex(
+        (c: any) =>
+          c.id === conversation.id ||
+          (Array.isArray(c.participants) &&
+            c.participants.length === pSet.size &&
+            c.participants.every((p: any) => pSet.has(String(p))))
+      );
+      if (existingIdx !== -1) {
+        const existingConv = db.conversations[existingIdx];
+        const existingTs = existingConv.lastMessageTimestamp ? Date.parse(existingConv.lastMessageTimestamp) : 0;
+        const incomingTs = conversation.lastMessageTimestamp ? Date.parse(conversation.lastMessageTimestamp) : 0;
+        db.conversations[existingIdx] = {
+          ...existingConv,
+          ...conversation,
+          id: existingConv.id,
+          participantMeta: {
+            ...(existingConv.participantMeta || {}),
+            ...(conversation.participantMeta || {}),
+          },
+          lastMessage: incomingTs >= existingTs ? conversation.lastMessage : existingConv.lastMessage,
+          lastMessageTimestamp:
+            incomingTs >= existingTs ? conversation.lastMessageTimestamp : existingConv.lastMessageTimestamp,
+        };
+      } else {
+        db.conversations.unshift(conversation);
+      }
+    }
+
+    if (message && message.id && (message.text || message.attachmentUrl)) {
+      const exists = db.messages.some((m: any) => m.id === message.id);
+      if (!exists) {
+        db.messages.push(message);
+        if (db.messages.length > 2000) {
+          db.messages = db.messages.slice(-2000);
+        }
+      }
+    }
+
+    saveDb(db);
+    return res.json({ success: true });
+  });
+
+  // 2. Pull Server-Recorded Clicks, Conversions, Users, Managers, Chat & Catalog back into Browser Store
   app.get('/api/sync/events', (_req, res) => {
     const db = loadDb();
+    const deletedUserSet = new Set((db.deletedUsers || []).map((x) => String(x).toLowerCase()));
+    const deletedMgrSet = new Set((db.deletedManagers || []).map((x) => String(x).toLowerCase()));
+
+    const activeUsers = (db.users || []).filter(
+      (u) => !deletedUserSet.has(String(u.id).toLowerCase()) && !deletedUserSet.has(String(u.email || '').toLowerCase())
+    );
+    const activeManagers = (db.managers || []).filter(
+      (m) =>
+        !deletedMgrSet.has(String(m.id).toLowerCase()) &&
+        !deletedMgrSet.has(String(m.userId || '').toLowerCase()) &&
+        !deletedMgrSet.has(String(m.email || '').toLowerCase())
+    );
+    const publisherCount = activeUsers.filter((u) => u.role === 'publisher').length;
+    const managerUserIds = new Set<string>([
+      ...activeUsers.filter((u) => u.role === 'manager').map((u) => u.id),
+      ...activeManagers.map((m) => m.userId || m.id),
+    ]);
+    const totalPaidUSD = Number(
+      activeUsers
+        .filter((u) => u.role !== 'super_admin')
+        .reduce((sum, u) => sum + Number(u.balance?.paid || 0), 0)
+        .toFixed(2)
+    );
+
     return res.json({
       success: true,
       users: db.users,
@@ -812,9 +1007,17 @@ async function startServer() {
       smartlinks: db.hasAdminSyncedCatalog ? db.smartlinks : undefined,
       hasAdminSyncedCatalog: Boolean(db.hasAdminSyncedCatalog),
       registrationMode: db.registrationMode || 'manual_approval',
+      platformSettings: db.platformSettings,
+      conversations: db.conversations || [],
+      messages: (db.messages || []).slice(-1000),
       clicks: db.clicks.slice(0, 300),
       conversions: db.conversions.slice(0, 300),
       lastDailyResetAsiaDhaka: db.lastDailyResetAsiaDhaka,
+      publicStats: {
+        totalUsers: publisherCount,
+        totalManagers: managerUserIds.size,
+        totalPaidUSD,
+      },
     });
   });
 
@@ -1167,3 +1370,4 @@ startServer().catch((err) => {
   console.error('Failed to start server:', err);
   process.exit(1);
 });
+

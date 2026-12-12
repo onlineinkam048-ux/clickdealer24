@@ -6,7 +6,6 @@ import {
   Layers,
   Tag,
   CheckSquare,
-  MousePointer,
   BarChart3,
   CreditCard,
   History,
@@ -152,7 +151,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               { id: 'offers', label: 'Offers Marketplace', icon: <Layers className="w-4 h-4" /> },
               { id: 'smartlinks', label: 'Smartlinks', icon: <Zap className="w-4 h-4" /> },
               { id: 'conversions', label: 'Conversions', icon: <CheckSquare className="w-4 h-4" />, badge: counts.conversions || undefined, badgeColor: 'bg-indigo-500' },
-              { id: 'click_tracking', label: 'Click Tracking', icon: <MousePointer className="w-4 h-4" /> },
               { id: 'reports', label: 'Performance Reports', icon: <BarChart3 className="w-4 h-4" /> },
             ],
           },
@@ -190,7 +188,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             items: [
               { id: 'offers', label: 'Offers Directory', icon: <Layers className="w-4 h-4" /> },
               { id: 'smartlinks', label: 'Smartlinks', icon: <Zap className="w-4 h-4" /> },
-              { id: 'click_tracking', label: 'My Click Tracking', icon: <MousePointer className="w-4 h-4" /> },
               { id: 'conversions', label: 'My Conversions & Review', icon: <CheckSquare className="w-4 h-4" /> },
               { id: 'reports', label: 'Manager Reports', icon: <BarChart3 className="w-4 h-4" /> },
             ],
@@ -214,7 +211,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               { id: 'dashboard', label: 'Publisher Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
               { id: 'offers', label: 'Offers Marketplace', icon: <Layers className="w-4 h-4" /> },
               { id: 'smartlinks', label: 'Smartlinks', icon: <Zap className="w-4 h-4" /> },
-              { id: 'click_tracking', label: 'Tracking & Test Postback', icon: <Link2 className="w-4 h-4" /> },
             ],
           },
           {
