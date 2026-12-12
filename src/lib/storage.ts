@@ -572,6 +572,12 @@ export function updatePlatformSettings(
   }
 
   notifyListeners();
+  if (
+    adminUser?.role === 'super_admin' &&
+    (updated.registrationMode !== undefined || updated.autoDailyMidnightReset !== undefined)
+  ) {
+    void syncConfigToServer();
+  }
   return merged;
 }
 
@@ -708,8 +714,10 @@ export function requestOfferAccess(userId: string, offerId: string, message: str
         message,
         timestamp: new Date().toISOString()
       });
+      user.updatedAt = new Date().toISOString();
       saveToStorage(STORAGE_KEYS.USERS, users);
       notifyListeners();
+      void upsertUserOnServer(user);
     }
   }
 }
@@ -723,6 +731,7 @@ export function approveOfferAccess(userId: string, offerId: string, adminUser?: 
       user.approvedOffers.push(offerId);
     }
     user.pendingOffers = user.pendingOffers?.filter((r) => r.offerId !== offerId) || [];
+    user.updatedAt = new Date().toISOString();
     saveToStorage(STORAGE_KEYS.USERS, users);
     if (adminUser) {
       addAuditLog({
@@ -737,6 +746,7 @@ export function approveOfferAccess(userId: string, offerId: string, adminUser?: 
       });
     }
     notifyListeners();
+    void upsertUserOnServer(user);
   }
 }
 
@@ -745,6 +755,7 @@ export function rejectOfferAccess(userId: string, offerId: string, adminUser?: U
   const user = users.find((u) => u.id === userId);
   if (user) {
     user.pendingOffers = user.pendingOffers?.filter((r) => r.offerId !== offerId) || [];
+    user.updatedAt = new Date().toISOString();
     saveToStorage(STORAGE_KEYS.USERS, users);
     if (adminUser) {
       addAuditLog({
@@ -759,6 +770,7 @@ export function rejectOfferAccess(userId: string, offerId: string, adminUser?: U
       });
     }
     notifyListeners();
+    void upsertUserOnServer(user);
   }
 }
 
@@ -773,8 +785,10 @@ export function requestSmartlinkAccess(userId: string, smartlinkId: string, mess
         message,
         timestamp: new Date().toISOString(),
       });
+      user.updatedAt = new Date().toISOString();
       saveToStorage(STORAGE_KEYS.USERS, users);
       notifyListeners();
+      void upsertUserOnServer(user);
     }
   }
 }
@@ -788,6 +802,7 @@ export function approveSmartlinkAccess(userId: string, smartlinkId: string, admi
       user.approvedSmartlinks.push(smartlinkId);
     }
     user.pendingSmartlinks = user.pendingSmartlinks?.filter((r) => r.smartlinkId !== smartlinkId) || [];
+    user.updatedAt = new Date().toISOString();
     saveToStorage(STORAGE_KEYS.USERS, users);
     if (adminUser) {
       addAuditLog({
@@ -802,6 +817,7 @@ export function approveSmartlinkAccess(userId: string, smartlinkId: string, admi
       });
     }
     notifyListeners();
+    void upsertUserOnServer(user);
   }
 }
 
@@ -810,6 +826,7 @@ export function rejectSmartlinkAccess(userId: string, smartlinkId: string, admin
   const user = users.find((u) => u.id === userId);
   if (user) {
     user.pendingSmartlinks = user.pendingSmartlinks?.filter((r) => r.smartlinkId !== smartlinkId) || [];
+    user.updatedAt = new Date().toISOString();
     saveToStorage(STORAGE_KEYS.USERS, users);
     if (adminUser) {
       addAuditLog({
@@ -824,6 +841,7 @@ export function rejectSmartlinkAccess(userId: string, smartlinkId: string, admin
       });
     }
     notifyListeners();
+    void upsertUserOnServer(user);
   }
 }
 
@@ -851,7 +869,8 @@ export function updateUser(updatedUser: User, adminUser?: User, auditReason?: st
   const users = getAllUsers();
   const index = users.findIndex((u) => u.id === updatedUser.id);
   if (index !== -1) {
-    users[index] = updatedUser;
+    const stampedUser: User = { ...updatedUser, updatedAt: new Date().toISOString() };
+    users[index] = stampedUser;
     saveToStorage(STORAGE_KEYS.USERS, users);
 
     if (adminUser) {
@@ -861,14 +880,15 @@ export function updateUser(updatedUser: User, adminUser?: User, auditReason?: st
         adminEmail: adminUser.email,
         action: 'USER_UPDATED',
         targetType: 'user',
-        targetId: updatedUser.id,
-        targetName: updatedUser.name,
+        targetId: stampedUser.id,
+        targetName: stampedUser.name,
         reason: auditReason,
-        details: `User profile / role / status updated to: ${updatedUser.status} (${updatedUser.role})`,
+        details: `User profile / role / status updated to: ${stampedUser.status} (${stampedUser.role})`,
       });
     }
 
     notifyListeners();
+    void upsertUserOnServer(stampedUser);
   }
 }
 
@@ -880,9 +900,12 @@ export function updateUserAccountProfile(
   const index = users.findIndex((u) => u.id === userId);
   if (index === -1) return getCurrentUser();
 
-  const updatedUser: User = { ...users[index], ...profileData };
+  const now = new Date().toISOString();
+  const updatedUser: User = { ...users[index], ...profileData, updatedAt: now };
   users[index] = updatedUser;
   saveToStorage(STORAGE_KEYS.USERS, users);
+
+  let syncedManagerProfile: ManagerProfile | undefined;
 
   // If this user is a manager, also sync their ManagerProfile
   if (updatedUser.role === 'manager') {
@@ -903,7 +926,9 @@ export function updateUserAccountProfile(
         address: updatedUser.address,
         zipCode: updatedUser.zipCode,
         bio: updatedUser.bio,
+        updatedAt: now,
       };
+      syncedManagerProfile = managers[mIdx];
       saveToStorage(STORAGE_KEYS.MANAGERS, managers);
     }
   }
@@ -936,6 +961,7 @@ export function updateUserAccountProfile(
   }
 
   notifyListeners();
+  void upsertUserOnServer(updatedUser, syncedManagerProfile);
   return updatedUser;
 }
 
@@ -962,6 +988,7 @@ export function updateUserStatus(
 
   target.status = newStatus;
   target.statusReason = reason;
+  target.updatedAt = new Date().toISOString();
   saveToStorage(STORAGE_KEYS.USERS, users);
 
   addAuditLog({
@@ -977,6 +1004,7 @@ export function updateUserStatus(
   });
 
   notifyListeners();
+  void upsertUserOnServer(target);
   return { success: true };
 }
 
@@ -990,7 +1018,9 @@ export function assignPublisherManager(
   const manager = users.find((u) => u.id === managerId);
   if (!publisher || !manager) return;
 
+  const now = new Date().toISOString();
   publisher.assignedManagerId = managerId;
+  publisher.updatedAt = now;
   saveToStorage(STORAGE_KEYS.USERS, users);
 
   // Update manager's assigned count
@@ -1000,6 +1030,7 @@ export function assignPublisherManager(
     mProf.assignedPublisherCount = users.filter(
       (u) => u.assignedManagerId === managerId && u.role === 'publisher'
     ).length;
+    mProf.updatedAt = now;
     saveToStorage(STORAGE_KEYS.MANAGERS, managers);
   }
 
@@ -1015,6 +1046,7 @@ export function assignPublisherManager(
   });
 
   notifyListeners();
+  void upsertUserOnServer(publisher, mProf);
 }
 
 export function adjustPublisherBalance(
@@ -1029,6 +1061,7 @@ export function adjustPublisherBalance(
 
   target.balance.total += deltaAmount;
   target.balance.available += deltaAmount;
+  target.updatedAt = new Date().toISOString();
 
   saveToStorage(STORAGE_KEYS.USERS, users);
 
@@ -1061,6 +1094,7 @@ export function adjustPublisherBalance(
   });
 
   notifyListeners();
+  void upsertUserOnServer(target);
 }
 
 export function getAllManagers(): ManagerProfile[] {
@@ -1095,11 +1129,19 @@ export function getAllManagers(): ManagerProfile[] {
   });
 
   const users = getAllUsers();
+  const origin = getAppOrigin();
   managers.forEach((m) => {
     const matchedUser = users.find((u) => u.id === m.userId || u.email === m.email);
     if (matchedUser && matchedUser.accountNumber && m.accountNumber !== matchedUser.accountNumber) {
       m.accountNumber = matchedUser.accountNumber;
       changed = true;
+    }
+    if (m.referralCode) {
+      const expectedUrl = `${origin}/?ref=${m.referralCode}`;
+      if (!m.referralUrl || m.referralUrl.includes('cpa.clickdealer.network') || !m.referralUrl.startsWith(origin)) {
+        m.referralUrl = expectedUrl;
+        changed = true;
+      }
     }
   });
   if (changed) {
@@ -1148,9 +1190,11 @@ export function adminUpdateUser(
     return { success: false, error: 'Cannot suspend or deactivate your own active Super Admin account.' };
   }
 
+  const now = new Date().toISOString();
   const updatedUser: User = {
     ...existing,
     ...updates,
+    updatedAt: now,
     balance: updates.balance
       ? { ...existing.balance, ...updates.balance }
       : existing.balance,
@@ -1162,6 +1206,7 @@ export function adminUpdateUser(
   // Sync with ManagerProfiles
   const managers = getAllManagers();
   const mIndex = managers.findIndex((m) => m.userId === userId || m.email === existing.email);
+  let syncedMgrProfile: ManagerProfile | undefined;
 
   if (newRole === 'manager') {
     const defaultRefCode = `REF-${updatedUser.name.replace(/\s+/g, '').slice(0, 4).toUpperCase()}${Math.floor(100 + Math.random() * 900)}`;
@@ -1181,12 +1226,15 @@ export function adminUpdateUser(
         zipCode: updatedUser.zipCode,
         bio: updatedUser.bio,
         status: updatedUser.status,
+        updatedAt: now,
       };
+      syncedMgrProfile = managers[mIndex];
     } else {
       // Create manager profile
       const newMgr: ManagerProfile = {
         id: `mgr_${Date.now()}`,
         userId: updatedUser.id,
+        accountNumber: updatedUser.accountNumber,
         name: updatedUser.name,
         email: updatedUser.email,
         photo: updatedUser.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
@@ -1200,12 +1248,14 @@ export function adminUpdateUser(
         zipCode: updatedUser.zipCode,
         bio: updatedUser.bio || 'Affiliate Account Manager',
         referralCode: defaultRefCode,
-        referralUrl: `https://cpa.clickdealer.network/register?ref=${defaultRefCode}`,
+        referralUrl: `${getAppOrigin()}/?ref=${defaultRefCode}`,
         assignedPublisherCount: 0,
         status: updatedUser.status,
         totalTeamRevenue: 0,
+        updatedAt: now,
       };
       managers.push(newMgr);
+      syncedMgrProfile = newMgr;
     }
     saveToStorage(STORAGE_KEYS.MANAGERS, managers);
   } else if (oldRole === 'manager') {
@@ -1217,6 +1267,7 @@ export function adminUpdateUser(
       users.forEach((u) => {
         if (u.assignedManagerId === userId) {
           u.assignedManagerId = undefined;
+          u.updatedAt = now;
         }
       });
       saveToStorage(STORAGE_KEYS.USERS, users);
@@ -1237,6 +1288,10 @@ export function adminUpdateUser(
   });
 
   notifyListeners();
+  void upsertUserOnServer(updatedUser, syncedMgrProfile);
+  if (adminUser.role === 'super_admin' && oldRole === 'manager' && newRole !== 'manager') {
+    void syncConfigToServer();
+  }
   return { success: true, user: updatedUser };
 }
 
@@ -1335,20 +1390,105 @@ export function deleteUser(
   });
 
   notifyListeners();
+  void deleteUserOnServer({
+    userId: target.id,
+    email: target.email,
+    isManager: target.role === 'manager',
+  });
   return { success: true };
+}
+
+// Add new publisher with server persistence for cross-browser Chrome sync
+export async function registerPublisherWithServer(
+  newUser: User,
+  referralCode?: string
+): Promise<{ success: boolean; user?: User; error?: string }> {
+  const cleanEmail = newUser.email.trim().toLowerCase();
+  const localExisting = getAllUsers().find((u) => u.email.toLowerCase() === cleanEmail);
+  if (localExisting) {
+    return {
+      success: false,
+      error: 'এই ইমেইল দিয়ে ইতিমধ্যেই একটি অ্যাকাউন্ট তৈরি করা আছে। অনুগ্রহ করে Member Login থেকে লগইন করুন।',
+    };
+  }
+
+  let finalUser: User = {
+    ...newUser,
+    updatedAt: newUser.updatedAt || new Date().toISOString(),
+  };
+
+  if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
+    try {
+      const res = await fetch('/api/users/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user: finalUser, referralCode }),
+      });
+      const payload = await res.json().catch(() => null);
+      if (res.status === 409) {
+        return {
+          success: false,
+          error:
+            payload?.error ||
+            'এই ইমেইল দিয়ে ইতিমধ্যেই একটি অ্যাকাউন্ট তৈরি করা আছে। অনুগ্রহ করে Member Login থেকে লগইন করুন।',
+        };
+      }
+      if (res.ok && payload?.success && payload?.user) {
+        finalUser = payload.user as User;
+      }
+    } catch {
+      // Fallback to local persistence if offline
+    }
+  }
+
+  const users = getAllUsers().filter(
+    (u) => u.id !== finalUser.id && u.email.toLowerCase() !== cleanEmail
+  );
+  users.unshift(finalUser);
+  saveToStorage(STORAGE_KEYS.USERS, users);
+
+  const mgrId = finalUser.assignedManagerId || finalUser.referredByManagerId;
+  if (mgrId) {
+    const managers = getAllManagers();
+    const managerIndex = managers.findIndex((m) => m.userId === mgrId);
+    if (managerIndex !== -1) {
+      managers[managerIndex].assignedPublisherCount = users.filter(
+        (u) =>
+          u.role === 'publisher' &&
+          (u.assignedManagerId === mgrId || u.referredByManagerId === mgrId)
+      ).length;
+      managers[managerIndex].updatedAt = new Date().toISOString();
+      saveToStorage(STORAGE_KEYS.MANAGERS, managers);
+    }
+  }
+
+  notifyListeners();
+  return { success: true, user: finalUser };
 }
 
 // Add new publisher and update manager's publisher count
 export function registerPublisher(newUser: User): void {
-  const users = getAllUsers();
-  users.unshift(newUser);
+  const stampedUser: User = {
+    ...newUser,
+    updatedAt: newUser.updatedAt || new Date().toISOString(),
+  };
+  const users = getAllUsers().filter(
+    (u) => u.id !== stampedUser.id && u.email.toLowerCase() !== stampedUser.email.toLowerCase()
+  );
+  users.unshift(stampedUser);
   saveToStorage(STORAGE_KEYS.USERS, users);
 
-  if (newUser.assignedManagerId) {
+  if (stampedUser.assignedManagerId) {
     const managers = getAllManagers();
-    const managerIndex = managers.findIndex((m) => m.userId === newUser.assignedManagerId);
+    const managerIndex = managers.findIndex((m) => m.userId === stampedUser.assignedManagerId);
     if (managerIndex !== -1) {
-      managers[managerIndex].assignedPublisherCount += 1;
+      managers[managerIndex].assignedPublisherCount = users.filter(
+        (u) =>
+          u.role === 'publisher' &&
+          (u.assignedManagerId === stampedUser.assignedManagerId ||
+            u.referredByManagerId === stampedUser.assignedManagerId)
+      ).length;
+      managers[managerIndex].updatedAt = new Date().toISOString();
       saveToStorage(STORAGE_KEYS.MANAGERS, managers);
     }
   }
@@ -1359,13 +1499,19 @@ export function registerPublisher(newUser: User): void {
     adminEmail: 'auth@clickdealer.cpa',
     action: 'PUBLISHER_REGISTERED',
     targetType: 'user',
-    targetId: newUser.id,
-    targetName: newUser.name,
-    details: `New publisher application submitted. Status: ${newUser.status}. Assigned manager: ${newUser.assignedManagerId ? newUser.assignedManagerId : 'None (Admin Controlled)'}`,
+    targetId: stampedUser.id,
+    targetName: stampedUser.name,
+    details: `New publisher application submitted. Status: ${stampedUser.status}. Assigned manager: ${stampedUser.assignedManagerId ? stampedUser.assignedManagerId : 'None (Admin Controlled)'}`,
   });
 
   notifyListeners();
-  void syncConfigToServer();
+  if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
+    void fetch('/api/users/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user: stampedUser }),
+    }).catch(() => {});
+  }
 }
 
 export function adminCreateUser(
@@ -1402,6 +1548,7 @@ export function adminCreateUser(
   const userId = `usr_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
   const initBal = Math.max(0, Number(userData.initialBalance || 0));
   const newAccountNumber = getNextUserAccountNumber();
+  const now = new Date().toISOString();
 
   const newUser: User = {
     id: userId,
@@ -1433,11 +1580,14 @@ export function adminCreateUser(
       available: initBal,
       pending: 0,
     },
-    createdAt: new Date().toISOString(),
+    createdAt: now,
+    updatedAt: now,
   };
 
   users.unshift(newUser);
   saveToStorage(STORAGE_KEYS.USERS, users);
+
+  let createdMgr: ManagerProfile | undefined;
 
   if (newUser.role === 'manager') {
     const managers = getAllManagers();
@@ -1460,13 +1610,15 @@ export function adminCreateUser(
       zipCode: newUser.zipCode,
       bio: newUser.bio || 'Affiliate Account Manager',
       referralCode: defaultRefCode,
-      referralUrl: `https://cpa.clickdealer.network/register?ref=${defaultRefCode}`,
+      referralUrl: `${getAppOrigin()}/?ref=${defaultRefCode}`,
       assignedPublisherCount: 0,
       status: newUser.status,
       totalTeamRevenue: 0,
+      updatedAt: now,
     };
     managers.unshift(newMgr);
     saveToStorage(STORAGE_KEYS.MANAGERS, managers);
+    createdMgr = newMgr;
   }
 
   addAuditLog({
@@ -1481,7 +1633,7 @@ export function adminCreateUser(
   });
 
   notifyListeners();
-  void syncConfigToServer();
+  void upsertUserOnServer(newUser, createdMgr);
   return { success: true, user: newUser };
 }
 
@@ -1497,10 +1649,12 @@ export function adminUpdateManager(
     return { success: false, error: 'Manager profile not found.' };
   }
 
+  const now = new Date().toISOString();
   const existing = managers[mIndex];
   const updatedManager: ManagerProfile = {
     ...existing,
     ...updates,
+    updatedAt: now,
   };
 
   managers[mIndex] = updatedManager;
@@ -1509,6 +1663,7 @@ export function adminUpdateManager(
   // Sync corresponding user in users list
   const users = getAllUsers();
   const uIndex = users.findIndex((u) => u.id === updatedManager.userId || u.email === existing.email);
+  let syncedUser: User | undefined;
   if (uIndex !== -1) {
     users[uIndex] = {
       ...users[uIndex],
@@ -1525,7 +1680,9 @@ export function adminUpdateManager(
       zipCode: updatedManager.zipCode ?? users[uIndex].zipCode,
       bio: updatedManager.bio ?? users[uIndex].bio,
       status: updatedManager.status ?? users[uIndex].status,
+      updatedAt: now,
     };
+    syncedUser = users[uIndex];
     saveToStorage(STORAGE_KEYS.USERS, users);
   }
 
@@ -1542,6 +1699,7 @@ export function adminUpdateManager(
   });
 
   notifyListeners();
+  void upsertUserOnServer(syncedUser, updatedManager);
   return { success: true, manager: updatedManager };
 }
 
@@ -1607,6 +1765,12 @@ export function deleteManagerProfile(
   });
 
   notifyListeners();
+  void deleteUserOnServer({
+    userId: target.userId,
+    email: target.email,
+    isManager: true,
+    managerId: target.id,
+  });
   return { success: true };
 }
 
@@ -2432,8 +2596,10 @@ export function updateConversionStatus(
       }
     }
 
+    publisher.updatedAt = new Date().toISOString();
     saveToStorage(STORAGE_KEYS.USERS, users);
     if (offer) saveToStorage(STORAGE_KEYS.OFFERS, offers);
+    void upsertUserOnServer(publisher);
   }
 
   addAuditLog({
@@ -2497,7 +2663,9 @@ export function createPaymentRequest(params: {
 
   // Reserve the balance immediately from user's OWN account
   user.balance.available = Number((user.balance.available - params.amount).toFixed(2));
+  user.updatedAt = new Date().toISOString();
   saveToStorage(STORAGE_KEYS.USERS, users);
+  void upsertUserOnServer(user);
 
   const payments = getPaymentRequests();
   const newReq: PaymentRequest = {
@@ -2637,18 +2805,26 @@ export function markPaymentPaid(
   const users = getAllUsers();
   const publisher = users.find((u) => u.id === req.publisherId);
   if (publisher) {
+    const now = new Date().toISOString();
     publisher.balance.paid = Number((publisher.balance.paid + req.amount).toFixed(2));
+    publisher.updatedAt = now;
 
     // Credit admin commission profit to Admin's own account when affiliate payout is marked paid
+    let adminUserObj: User | undefined;
     if (req.fee && req.fee > 0 && req.userRole !== 'super_admin') {
-      const adminUserObj = users.find((u) => u.id === adminUser.id || u.role === 'super_admin');
+      adminUserObj = users.find((u) => u.id === adminUser.id || u.role === 'super_admin');
       if (adminUserObj) {
         adminUserObj.balance.available = Number((adminUserObj.balance.available + req.fee).toFixed(2));
         adminUserObj.balance.total = Number((adminUserObj.balance.total + req.fee).toFixed(2));
+        adminUserObj.updatedAt = now;
       }
     }
 
     saveToStorage(STORAGE_KEYS.USERS, users);
+    void upsertUserOnServer(publisher);
+    if (adminUserObj && adminUserObj.id !== publisher.id) {
+      void upsertUserOnServer(adminUserObj);
+    }
 
     const ledger = getFinancialLedger();
     ledger.unshift({
@@ -2719,7 +2895,9 @@ export function rejectPaymentRequest(
   const publisher = users.find((u) => u.id === req.publisherId);
   if (publisher) {
     publisher.balance.available += req.amount;
+    publisher.updatedAt = new Date().toISOString();
     saveToStorage(STORAGE_KEYS.USERS, users);
+    void upsertUserOnServer(publisher);
 
     const ledger = getFinancialLedger();
     ledger.unshift({
@@ -3131,25 +3309,67 @@ export function deleteSmartlink(smartlinkId: string, adminUser: User): { success
   return { success: true, message: 'Smartlink deleted successfully.' };
 }
 
+export async function upsertUserOnServer(
+  user?: User,
+  managerProfile?: ManagerProfile
+): Promise<void> {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
+  try {
+    await fetch('/api/users/upsert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user, managerProfile }),
+    });
+  } catch {
+    // Ignore offline / transient network failures
+  }
+}
+
+export async function deleteUserOnServer(payload: {
+  userId?: string;
+  email?: string;
+  isManager?: boolean;
+  managerId?: string;
+}): Promise<void> {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
+  try {
+    await fetch('/api/users/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // Ignore offline / transient network failures
+  }
+}
+
 export async function syncConfigToServer(): Promise<void> {
   if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
   try {
+    const authUser = getAuthenticatedUser();
+    const isAdminSync = authUser?.role === 'super_admin';
+    if (!isAdminSync) return;
+
     const smartlinks = getAllSmartlinks();
     const offers = getAllOffers();
     const settings = getPlatformSettings();
-    const users = getAllUsers().map((u) => ({
-      id: u.id,
-      name: u.name,
-      role: u.role,
-      assignedManagerId: u.assignedManagerId,
-    }));
+    const users = getAllUsers();
+    const managers = getAllManagers();
+    const deletedUsers = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_USERS, []);
+    const deletedManagers = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_MANAGERS, []);
+
     await fetch('/api/sync/config', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        isAdminSync: true,
         smartlinks,
         offers,
         users,
+        managers,
+        deletedUsers,
+        deletedManagers,
+        registrationMode: settings.registrationMode,
         autoDailyMidnightReset: settings.autoDailyMidnightReset !== false,
       }),
     });
@@ -3167,10 +3387,205 @@ export async function pullServerEvents(): Promise<void> {
     const payload = await res.json();
     if (!payload?.success) return;
 
+    const serverUsers: User[] = Array.isArray(payload.users) ? payload.users : [];
+    const serverManagers: ManagerProfile[] = Array.isArray(payload.managers) ? payload.managers : [];
+    const serverDeletedUsers: string[] = Array.isArray(payload.deletedUsers) ? payload.deletedUsers : [];
+    const serverDeletedManagers: string[] = Array.isArray(payload.deletedManagers) ? payload.deletedManagers : [];
+    const serverOffers: Offer[] | undefined = Array.isArray(payload.offers) ? payload.offers : undefined;
+    const serverSmartlinks: Smartlink[] | undefined = Array.isArray(payload.smartlinks) ? payload.smartlinks : undefined;
     const serverClicks: TrackingClick[] = Array.isArray(payload.clicks) ? payload.clicks : [];
     const serverConversions: Conversion[] = Array.isArray(payload.conversions) ? payload.conversions : [];
 
     let changed = false;
+
+    // 0a. Sync deleted users & managers lists with server truth
+    const serverDeletedUserSet = new Set(serverDeletedUsers.map((x) => String(x)));
+    const serverDeletedMgrSet = new Set(serverDeletedManagers.map((x) => String(x)));
+
+    let localDeletedUsers = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_USERS, []);
+    const activeServerUserKeys = new Set<string>();
+    serverUsers.forEach((su) => {
+      if (su.id && !serverDeletedUserSet.has(su.id)) activeServerUserKeys.add(su.id);
+      const em = (su.email || '').toLowerCase();
+      if (em && !serverDeletedUserSet.has(em)) activeServerUserKeys.add(em);
+    });
+    const cleanedDeletedUsers = Array.from(
+      new Set([
+        ...localDeletedUsers.filter((d) => !activeServerUserKeys.has(d)),
+        ...serverDeletedUsers,
+      ])
+    );
+    if (JSON.stringify(cleanedDeletedUsers) !== JSON.stringify(localDeletedUsers)) {
+      localDeletedUsers = cleanedDeletedUsers;
+      saveToStorage(STORAGE_KEYS.DELETED_USERS, localDeletedUsers);
+      changed = true;
+    }
+
+    let localDeletedMgrs = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_MANAGERS, []);
+    const activeServerMgrKeys = new Set<string>();
+    serverManagers.forEach((sm) => {
+      if (sm.id && !serverDeletedMgrSet.has(sm.id)) activeServerMgrKeys.add(sm.id);
+      if (sm.userId && !serverDeletedMgrSet.has(sm.userId)) activeServerMgrKeys.add(sm.userId);
+      const em = (sm.email || '').toLowerCase();
+      if (em && !serverDeletedMgrSet.has(em)) activeServerMgrKeys.add(em);
+    });
+    const cleanedDeletedMgrs = Array.from(
+      new Set([
+        ...localDeletedMgrs.filter((d) => !activeServerMgrKeys.has(d)),
+        ...serverDeletedManagers,
+      ])
+    );
+    if (JSON.stringify(cleanedDeletedMgrs) !== JSON.stringify(localDeletedMgrs)) {
+      localDeletedMgrs = cleanedDeletedMgrs;
+      saveToStorage(STORAGE_KEYS.DELETED_MANAGERS, localDeletedMgrs);
+      changed = true;
+    }
+
+    const deletedUserSet = new Set(localDeletedUsers);
+    const deletedMgrSet = new Set(localDeletedMgrs);
+
+    // 0b. Merge server users into local browser store
+    let localUsers = getAllUsers();
+    let usersModified = false;
+
+    const nonDeletedUsers = localUsers.filter(
+      (u) => !deletedUserSet.has(u.id) && !deletedUserSet.has((u.email || '').toLowerCase())
+    );
+    if (nonDeletedUsers.length !== localUsers.length) {
+      localUsers = nonDeletedUsers;
+      usersModified = true;
+    }
+
+    serverUsers.forEach((su) => {
+      if (!su?.id || !su?.email) return;
+      const emailKey = su.email.toLowerCase();
+      if (deletedUserSet.has(su.id) || deletedUserSet.has(emailKey)) return;
+
+      const idx = localUsers.findIndex(
+        (u) => u.id === su.id || u.email.toLowerCase() === emailKey
+      );
+      if (idx === -1) {
+        localUsers.push(su);
+        usersModified = true;
+      } else {
+        const lu = localUsers[idx];
+        const serverTs = su.updatedAt ? Date.parse(su.updatedAt) : 0;
+        const localTs = lu.updatedAt ? Date.parse(lu.updatedAt) : 0;
+        if (serverTs > localTs) {
+          const isSuperAdmin = lu.id === 'user_admin' || lu.role === 'super_admin';
+          localUsers[idx] = isSuperAdmin
+            ? {
+                ...lu,
+                ...su,
+                id: 'user_admin',
+                role: 'super_admin',
+                name: 'MD Azizul Pramanik',
+                email: 'clickdealeradmin@gmail.com',
+                avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
+                password: lu.password || 'Clickdealeradmin@#7080',
+              }
+            : { ...lu, ...su };
+          usersModified = true;
+        }
+      }
+    });
+
+    if (usersModified) {
+      saveToStorage(STORAGE_KEYS.USERS, localUsers);
+      changed = true;
+    }
+
+    // 0c. Merge server managers into local browser store
+    let localManagers = getAllManagers();
+    let managersModified = false;
+    const origin = getAppOrigin();
+
+    const nonDeletedMgrs = localManagers.filter(
+      (m) =>
+        !deletedMgrSet.has(m.id) &&
+        !deletedMgrSet.has(m.userId) &&
+        !(m.email && deletedMgrSet.has(m.email.toLowerCase()))
+    );
+    if (nonDeletedMgrs.length !== localManagers.length) {
+      localManagers = nonDeletedMgrs;
+      managersModified = true;
+    }
+
+    serverManagers.forEach((sm) => {
+      if (!sm?.id || !sm?.userId) return;
+      const emailKey = (sm.email || '').toLowerCase();
+      if (deletedMgrSet.has(sm.id) || deletedMgrSet.has(sm.userId) || (emailKey && deletedMgrSet.has(emailKey))) {
+        return;
+      }
+
+      const normalizedReferralUrl = sm.referralCode ? `${origin}/?ref=${sm.referralCode}` : sm.referralUrl;
+      const normalizedSm: ManagerProfile = { ...sm, referralUrl: normalizedReferralUrl };
+
+      const idx = localManagers.findIndex(
+        (m) => m.userId === sm.userId || m.id === sm.id || (emailKey && (m.email || '').toLowerCase() === emailKey)
+      );
+      if (idx === -1) {
+        localManagers.push(normalizedSm);
+        managersModified = true;
+      } else {
+        const lm = localManagers[idx];
+        const serverTs = sm.updatedAt ? Date.parse(sm.updatedAt) : 0;
+        const localTs = lm.updatedAt ? Date.parse(lm.updatedAt) : 0;
+        if (serverTs > localTs) {
+          localManagers[idx] = { ...lm, ...normalizedSm };
+          managersModified = true;
+        }
+      }
+    });
+
+    // Keep assignedPublisherCount accurate against merged users
+    const refreshedUsers = usersModified ? localUsers : getAllUsers();
+    localManagers.forEach((m) => {
+      const accurateCount = refreshedUsers.filter(
+        (u) =>
+          u.role === 'publisher' &&
+          (u.assignedManagerId === m.userId || u.referredByManagerId === m.userId)
+      ).length;
+      if (m.assignedPublisherCount !== accurateCount) {
+        m.assignedPublisherCount = accurateCount;
+        managersModified = true;
+      }
+    });
+
+    if (managersModified) {
+      saveToStorage(STORAGE_KEYS.MANAGERS, localManagers);
+      changed = true;
+    }
+
+    // 0d. Sync registration mode & Admin offer/smartlink catalog for non-admin browsers
+    if (payload.registrationMode === 'auto_approval' || payload.registrationMode === 'manual_approval') {
+      const settings = getPlatformSettings();
+      if (settings.registrationMode !== payload.registrationMode) {
+        saveToStorage(STORAGE_KEYS.SETTINGS, {
+          ...settings,
+          registrationMode: payload.registrationMode,
+        });
+        changed = true;
+      }
+    }
+
+    const authUser = getAuthenticatedUser();
+    if (payload.hasAdminSyncedCatalog && authUser?.role !== 'super_admin') {
+      if (serverOffers && serverOffers.length > 0) {
+        const localOffers = getAllOffers();
+        if (JSON.stringify(localOffers) !== JSON.stringify(serverOffers)) {
+          saveToStorage(STORAGE_KEYS.OFFERS, serverOffers);
+          changed = true;
+        }
+      }
+      if (serverSmartlinks && serverSmartlinks.length > 0) {
+        const localSmartlinks = getAllSmartlinks();
+        if (JSON.stringify(localSmartlinks) !== JSON.stringify(serverSmartlinks)) {
+          saveToStorage(STORAGE_KEYS.SMARTLINKS, serverSmartlinks);
+          changed = true;
+        }
+      }
+    }
 
     // 1. Merge new server-recorded clicks
     const localClicks = getAllClicks();
@@ -3265,6 +3680,7 @@ export async function pullServerEvents(): Promise<void> {
           } else if (cnv.status === 'pending') {
             pub.balance.pending += cnv.payout;
           }
+          pub.updatedAt = new Date().toISOString();
           usersChanged = true;
         }
 

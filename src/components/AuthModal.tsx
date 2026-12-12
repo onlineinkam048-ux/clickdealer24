@@ -29,8 +29,8 @@ import { User as UserType } from '../types';
 import {
   getAllUsers,
   getAllManagers,
-  updateUser,
-  registerPublisher,
+  registerPublisherWithServer,
+  pullServerEvents,
   setCurrentUserId,
   getPlatformSettings,
   addAuditLog,
@@ -102,14 +102,27 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 }) => {
   const [mode, setMode] = useState<'login' | 'register' | 'forgot'>(initialMode);
   const [notice, setNotice] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [dynamicVerticals, setDynamicVerticals] = useState<string[]>(() => getVerticalCategories());
+  const [users, setUsers] = useState<UserType[]>(() => getAllUsers());
+  const [managers, setManagers] = useState(() => getAllManagers());
+  const [settings, setSettings] = useState(() => getPlatformSettings());
 
   React.useEffect(() => {
     const unsub = subscribeToStore(() => {
       setDynamicVerticals(getVerticalCategories());
+      setUsers(getAllUsers());
+      setManagers(getAllManagers());
+      setSettings(getPlatformSettings());
     });
     return () => unsub();
   }, []);
+
+  React.useEffect(() => {
+    if (isOpen || isDedicatedPage) {
+      void pullServerEvents();
+    }
+  }, [isOpen, isDedicatedPage]);
 
   React.useEffect(() => {
     if (initialMode) {
@@ -178,14 +191,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     });
   };
 
-  if (!isOpen) return null;
+  if (!isOpen && !isDedicatedPage) return null;
 
-  const users = getAllUsers();
-  const managers = getAllManagers();
-  const settings = getPlatformSettings();
-
-  const handleRegister = (e: React.FormEvent) => {
+  const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
 
     // Validation for Verticals *
     if (selectedVerticals.length === 0) {
@@ -194,108 +204,140 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return;
     }
 
-    // Strict referral assignment:
-    // - If code matches Super Admin referral code -> directly controlled by Admin (no manager assigned)
-    // - If code matches a Manager referral code -> controlled by that Manager
-    const cleanRef = referralCode.trim().toUpperCase();
-    const superAdminUser = users.find((u) => u.role === 'super_admin');
-    const adminRefCode = (superAdminUser?.referralCode || 'ADMIN100').toUpperCase();
-    const isAdminReferral = Boolean(
-      cleanRef &&
-        (cleanRef === adminRefCode || cleanRef === 'ADMIN100' || cleanRef === 'USER_ADMIN')
-    );
+    setIsSubmitting(true);
+    setNotice(null);
 
-    let matchedManager =
-      !isAdminReferral && cleanRef
-        ? managers.find(
-            (m) =>
-              m.referralCode.toUpperCase() === cleanRef ||
-              m.userId.toUpperCase() === cleanRef ||
-              m.id.toUpperCase() === cleanRef
-          )
-        : undefined;
+    try {
+      const latestUsers = getAllUsers();
+      const latestManagers = getAllManagers();
+      const latestSettings = getPlatformSettings();
 
-    // Notice: Never assign to managers[0]! A publisher ONLY belongs to a manager if registered through their link!
-    const initialStatus = settings.registrationMode === 'auto_approval' ? 'active' : 'pending';
-    const newAccountNumber = getNextUserAccountNumber();
+      // Strict referral assignment:
+      // - If code matches Super Admin referral code -> directly controlled by Admin (no manager assigned)
+      // - If code matches a Manager referral code -> controlled by that Manager
+      const cleanRef = referralCode.trim().toUpperCase();
+      const superAdminUser = latestUsers.find((u) => u.role === 'super_admin');
+      const adminRefCode = (superAdminUser?.referralCode || 'ADMIN100').toUpperCase();
+      const isAdminReferral = Boolean(
+        cleanRef &&
+          (cleanRef === adminRefCode || cleanRef === 'ADMIN100' || cleanRef === 'USER_ADMIN')
+      );
 
-    const newUser: UserType = {
-      id: `user_pub_${Date.now()}`,
-      accountNumber: newAccountNumber,
-      name,
-      email,
-      password,
-      role: 'publisher',
-      status: initialStatus,
-      avatar: `https://images.unsplash.com/photo-${1534528741775 + Math.floor(Math.random() * 50)}?w=200`,
-      accountType,
-      country,
-      address: address.trim(),
-      website: website.trim() ? sanitizeExternalUrl(website) : '',
-      trafficSource,
-      verticals: selectedVerticals,
-      telegram: telegram.startsWith('@') ? telegram : `@${telegram}`,
-      whatsapp,
-      referralCode: `PUB${Math.floor(1000 + Math.random() * 9000)}`,
-      referredByManagerId: matchedManager ? matchedManager.userId : undefined,
-      assignedManagerId: matchedManager ? matchedManager.userId : undefined,
-      balance: { total: 0, paid: 0, available: 0, pending: 0 },
-      isOnline: true,
-      createdAt: new Date().toISOString(),
-      statusReason:
-        initialStatus === 'pending'
-          ? matchedManager
-            ? 'Application under review by your assigned Affiliate Manager.'
-            : 'Application under direct Admin review.'
-          : undefined,
-    };
+      const matchedManager =
+        !isAdminReferral && cleanRef
+          ? latestManagers.find(
+              (m) =>
+                m.referralCode.toUpperCase() === cleanRef ||
+                m.userId.toUpperCase() === cleanRef ||
+                m.id.toUpperCase() === cleanRef
+            )
+          : undefined;
 
-    registerPublisher(newUser);
-    setCurrentUserId(newUser.id);
-    onSuccessLogin(newUser);
+      // Notice: Never assign to managers[0]! A publisher ONLY belongs to a manager if registered through their link!
+      const initialStatus = latestSettings.registrationMode === 'auto_approval' ? 'active' : 'pending';
+      const newAccountNumber = getNextUserAccountNumber();
 
-    addAuditLog({
-      adminId: 'system_auth',
-      adminName: 'Registration Gateway',
-      adminEmail: 'auth@clickdealer.cpa',
-      action: 'PUBLISHER_REGISTERED',
-      targetType: 'user',
-      targetId: newUser.id,
-      targetName: newUser.name,
-      details: `New publisher application submitted (${accountType}). Country: ${country}. Status: ${initialStatus}. Verticals: ${selectedVerticals.join(', ')}. Controller: ${
-        matchedManager
-          ? `Manager ${matchedManager.name} (${matchedManager.referralCode})`
-          : isAdminReferral
-          ? `Direct Admin Referral (${adminRefCode})`
-          : 'Admin (Direct/Unassigned)'
-      }`,
-    });
+      const newUser: UserType = {
+        id: `user_pub_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+        accountNumber: newAccountNumber,
+        name: name.trim(),
+        email: email.trim(),
+        password,
+        role: 'publisher',
+        status: initialStatus,
+        avatar: `https://images.unsplash.com/photo-${1534528741775 + Math.floor(Math.random() * 50)}?w=200`,
+        accountType,
+        country,
+        address: address.trim(),
+        website: website.trim() ? sanitizeExternalUrl(website) : '',
+        trafficSource,
+        verticals: selectedVerticals,
+        telegram: telegram ? (telegram.startsWith('@') ? telegram : `@${telegram}`) : '',
+        whatsapp,
+        referralCode: `PUB${Math.floor(1000 + Math.random() * 9000)}`,
+        referredByManagerId: matchedManager ? matchedManager.userId : undefined,
+        assignedManagerId: matchedManager ? matchedManager.userId : undefined,
+        balance: { total: 0, paid: 0, available: 0, pending: 0 },
+        isOnline: true,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        statusReason:
+          initialStatus === 'pending'
+            ? matchedManager
+              ? 'Application under review by your assigned Affiliate Manager.'
+              : 'Application under direct Admin review.'
+            : undefined,
+      };
 
-    onClose();
+      const regResult = await registerPublisherWithServer(newUser, cleanRef);
+      if (!regResult.success || !regResult.user) {
+        setNotice(regResult.error || 'অ্যাকাউন্ট তৈরি করা যায়নি। আবার চেষ্টা করুন।');
+        return;
+      }
+
+      const createdUser = regResult.user;
+      setCurrentUserId(createdUser.id);
+      onSuccessLogin(createdUser);
+
+      addAuditLog({
+        adminId: 'system_auth',
+        adminName: 'Registration Gateway',
+        adminEmail: 'auth@clickdealer.cpa',
+        action: 'PUBLISHER_REGISTERED',
+        targetType: 'user',
+        targetId: createdUser.id,
+        targetName: createdUser.name,
+        details: `New publisher application submitted (${accountType}). Country: ${country}. Status: ${createdUser.status}. Verticals: ${selectedVerticals.join(', ')}. Controller: ${
+          matchedManager
+            ? `Manager ${matchedManager.name} (${matchedManager.referralCode})`
+            : isAdminReferral
+            ? `Direct Admin Referral (${adminRefCode})`
+            : 'Admin (Direct/Unassigned)'
+        }`,
+      });
+
+      onClose();
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanEmail = loginEmail.trim().toLowerCase();
-    const existing = users.find(
-      (u) => u.email.toLowerCase() === cleanEmail
-    );
+    if (isSubmitting) return;
+    setIsSubmitting(true);
 
-    if (existing) {
-      if (existing.role === 'super_admin') {
-        const correctPass = existing.password || 'Clickdealeradmin@#7080';
-        if (loginPassword !== correctPass) {
-          setNotice('ভুল অ্যাডমিন পাসওয়ার্ড! সঠিক পাসওয়ার্ড প্রদান করুন।');
+    try {
+      const cleanEmail = loginEmail.trim().toLowerCase();
+      let existing = getAllUsers().find((u) => u.email.toLowerCase() === cleanEmail);
+
+      if (!existing) {
+        await pullServerEvents();
+        existing = getAllUsers().find((u) => u.email.toLowerCase() === cleanEmail);
+      }
+
+      if (existing) {
+        if (existing.role === 'super_admin') {
+          const correctPass = existing.password || 'Clickdealeradmin@#7080';
+          if (loginPassword !== correctPass) {
+            setNotice('ভুল অ্যাডমিন পাসওয়ার্ড! সঠিক পাসওয়ার্ড প্রদান করুন।');
+            setTimeout(() => setNotice(null), 4000);
+            return;
+          }
+        } else if (existing.password && loginPassword !== existing.password) {
+          setNotice('ভুল পাসওয়ার্ড! অনুগ্রহ করে সঠিক পাসওয়ার্ড প্রদান করুন।');
           setTimeout(() => setNotice(null), 4000);
           return;
         }
+        setCurrentUserId(existing.id);
+        onSuccessLogin(existing);
+        onClose();
+      } else {
+        setNotice('Account not found with this email. Please check credentials or register.');
+        setTimeout(() => setNotice(null), 4000);
       }
-      setCurrentUserId(existing.id);
-      onSuccessLogin(existing);
-      onClose();
-    } else {
-      setNotice('Account not found with this email. Please check credentials or register.');
-      setTimeout(() => setNotice(null), 4000);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -740,9 +782,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
             <button
               type="submit"
-              className="w-full mt-4 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white rounded-xl font-bold transition-all shadow-lg shadow-indigo-600/30 flex items-center justify-center space-x-1.5"
+              disabled={isSubmitting}
+              className="w-full mt-4 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 disabled:opacity-60 text-white rounded-xl font-bold transition-all shadow-lg shadow-indigo-600/30 flex items-center justify-center space-x-1.5"
             >
-              <span>Submit Publisher Application</span>
+              <span>{isSubmitting ? 'Submitting Application...' : 'Submit Publisher Application'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
@@ -786,27 +829,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
             <button
               type="submit"
-              className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold transition-all shadow-lg shadow-indigo-600/30"
+              disabled={isSubmitting}
+              className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white rounded-xl font-bold transition-all shadow-lg shadow-indigo-600/30"
             >
-              Sign In to {settings.brandName || 'CLICKDEALER'}
+              {isSubmitting ? 'Signing In...' : `Sign In to ${settings.brandName || 'CLICKDEALER'}`}
             </button>
-
-            <div className="mt-2 p-2.5 rounded-xl bg-slate-950/80 border border-slate-800 text-[11px] text-slate-400 flex items-center justify-between">
-              <div>
-                <p className="text-white font-semibold text-[11px]">Super Admin Login:</p>
-                <p className="text-[10px] text-slate-400 font-mono">clickdealeradmin@gmail.com</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setLoginEmail('clickdealeradmin@gmail.com');
-                  setLoginPassword('Clickdealeradmin@#7080');
-                }}
-                className="px-2.5 py-1 bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-300 border border-indigo-500/40 rounded-lg text-[10px] font-semibold transition-all cursor-pointer"
-              >
-                Auto-Fill Admin
-              </button>
-            </div>
           </form>
         )}
 

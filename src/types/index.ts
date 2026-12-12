@@ -63,6 +63,7 @@ export interface User {
   balance: UserBalance;
   isOnline?: boolean;
   createdAt: string;
+  updatedAt?: string;
   statusReason?: string;
   isSoftDeleted?: boolean;
   accountNumber?: number;
@@ -94,6 +95,7 @@ export interface ManagerProfile {
   assignedPublisherCount: number;
   status: UserStatus;
   totalTeamRevenue: number;
+  updatedAt?: string;
 }
 
 export type OfferStatus = 'active' | 'paused' | 'archived';

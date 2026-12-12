@@ -30,9 +30,65 @@ interface ServerOffer {
 
 interface ServerUser {
   id: string;
+  accountNumber?: number;
   name: string;
+  email?: string;
+  password?: string;
   role: string;
+  status?: string;
+  avatar?: string;
+  accountType?: string;
+  country?: string;
+  city?: string;
+  state?: string;
+  address?: string;
+  zipCode?: string;
+  phone?: string;
+  website?: string;
+  trafficSource?: string;
+  verticals?: string[];
+  telegram?: string;
+  whatsapp?: string;
+  bio?: string;
+  referralCode?: string;
+  referredByManagerId?: string;
   assignedManagerId?: string;
+  balance?: { total: number; paid: number; available: number; pending: number };
+  isOnline?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+  statusReason?: string;
+  approvedOffers?: string[];
+  pendingOffers?: any[];
+  approvedSmartlinks?: string[];
+  pendingSmartlinks?: any[];
+  [key: string]: any;
+}
+
+interface ServerManagerProfile {
+  id: string;
+  userId: string;
+  accountNumber?: number;
+  name: string;
+  email: string;
+  password?: string;
+  photo: string;
+  telegram: string;
+  whatsapp: string;
+  phone?: string;
+  country?: string;
+  city?: string;
+  state?: string;
+  address?: string;
+  zipCode?: string;
+  bio?: string;
+  referralCode: string;
+  referralUrl: string;
+  assignedPublisherCount: number;
+  status: string;
+  totalTeamRevenue: number;
+  updatedAt?: string;
+  [key: string]: any;
 }
 
 interface ServerClick {
@@ -82,6 +138,11 @@ interface TrackingDB {
   smartlinks: ServerSmartlink[];
   offers: ServerOffer[];
   users: ServerUser[];
+  managers: ServerManagerProfile[];
+  deletedUsers: string[];
+  deletedManagers: string[];
+  hasAdminSyncedCatalog?: boolean;
+  registrationMode?: 'manual_approval' | 'auto_approval';
   clicks: ServerClick[];
   conversions: ServerConversion[];
   lastDailyResetAsiaDhaka?: string;
@@ -166,6 +227,11 @@ let memoryDb: TrackingDB = {
   smartlinks: [...DEFAULT_SERVER_SMARTLINKS],
   offers: [...DEFAULT_SERVER_OFFERS],
   users: [],
+  managers: [],
+  deletedUsers: [],
+  deletedManagers: [],
+  hasAdminSyncedCatalog: false,
+  registrationMode: 'manual_approval',
   clicks: [],
   conversions: [],
   lastDailyResetAsiaDhaka: getAsiaDhakaDateString(),
@@ -188,39 +254,41 @@ function checkServerDailyReset(db: TrackingDB): boolean {
   return false;
 }
 
+let dbLoadedFromFile = false;
+
 function loadDb(): TrackingDB {
-  try {
-    if (fs.existsSync(DB_FILE)) {
-      const raw = fs.readFileSync(DB_FILE, 'utf-8');
-      const parsed = JSON.parse(raw) as Partial<TrackingDB>;
-      const loadedSmartlinks = Array.isArray(parsed.smartlinks) && parsed.smartlinks.length > 0
-        ? parsed.smartlinks
-        : [...DEFAULT_SERVER_SMARTLINKS];
-      const loadedOffers = Array.isArray(parsed.offers) && parsed.offers.length > 0
-        ? parsed.offers
-        : [...DEFAULT_SERVER_OFFERS];
-      memoryDb = {
-        smartlinks: loadedSmartlinks,
-        offers: loadedOffers,
-        users: Array.isArray(parsed.users) ? parsed.users : [],
-        clicks: Array.isArray(parsed.clicks) ? parsed.clicks : [],
-        conversions: Array.isArray(parsed.conversions) ? parsed.conversions : [],
-        lastDailyResetAsiaDhaka: parsed.lastDailyResetAsiaDhaka || getAsiaDhakaDateString(),
-        autoDailyMidnightReset: parsed.autoDailyMidnightReset !== false,
-      };
-    } else {
-      memoryDb = {
-        smartlinks: [...DEFAULT_SERVER_SMARTLINKS],
-        offers: [...DEFAULT_SERVER_OFFERS],
-        users: [],
-        clicks: [],
-        conversions: [],
-        lastDailyResetAsiaDhaka: getAsiaDhakaDateString(),
-        autoDailyMidnightReset: true,
-      };
+  if (!dbLoadedFromFile) {
+    dbLoadedFromFile = true;
+    try {
+      if (fs.existsSync(DB_FILE)) {
+        const raw = fs.readFileSync(DB_FILE, 'utf-8');
+        const parsed = JSON.parse(raw) as Partial<TrackingDB>;
+        const loadedSmartlinks =
+          Array.isArray(parsed.smartlinks) && parsed.smartlinks.length > 0
+            ? parsed.smartlinks
+            : [...DEFAULT_SERVER_SMARTLINKS];
+        const loadedOffers =
+          Array.isArray(parsed.offers) && parsed.offers.length > 0
+            ? parsed.offers
+            : [...DEFAULT_SERVER_OFFERS];
+        memoryDb = {
+          smartlinks: loadedSmartlinks,
+          offers: loadedOffers,
+          users: Array.isArray(parsed.users) ? parsed.users : [],
+          managers: Array.isArray(parsed.managers) ? parsed.managers : [],
+          deletedUsers: Array.isArray(parsed.deletedUsers) ? parsed.deletedUsers : [],
+          deletedManagers: Array.isArray(parsed.deletedManagers) ? parsed.deletedManagers : [],
+          hasAdminSyncedCatalog: Boolean(parsed.hasAdminSyncedCatalog),
+          registrationMode: parsed.registrationMode === 'auto_approval' ? 'auto_approval' : 'manual_approval',
+          clicks: Array.isArray(parsed.clicks) ? parsed.clicks : [],
+          conversions: Array.isArray(parsed.conversions) ? parsed.conversions : [],
+          lastDailyResetAsiaDhaka: parsed.lastDailyResetAsiaDhaka || getAsiaDhakaDateString(),
+          autoDailyMidnightReset: parsed.autoDailyMidnightReset !== false,
+        };
+      }
+    } catch (err) {
+      console.warn('Could not read tracking DB file, using memory state:', err);
     }
-  } catch (err) {
-    console.warn('Could not read tracking DB file, using memory state:', err);
   }
   if (checkServerDailyReset(memoryDb)) {
     saveDb(memoryDb);
@@ -376,37 +444,305 @@ async function startServer() {
   app.use(express.json({ limit: '5mb' }));
   app.use(express.urlencoded({ extended: true }));
 
-  // 1. Sync Smartlinks, Offers, and Users from Browser Store to Server
+  // Helper to safely merge user lists by id without wiping newly registered users
+  const mergeServerUsers = (
+    current: ServerUser[],
+    incoming: ServerUser[],
+    deletedSet: Set<string>
+  ): ServerUser[] => {
+    const map = new Map<string, ServerUser>();
+    current.forEach((u) => {
+      if (!u?.id) return;
+      const emailKey = (u.email || '').toLowerCase();
+      if (deletedSet.has(u.id) || (emailKey && deletedSet.has(emailKey))) return;
+      map.set(u.id, u);
+    });
+    incoming.forEach((u) => {
+      if (!u?.id) return;
+      const emailKey = (u.email || '').toLowerCase();
+      if (deletedSet.has(u.id) || (emailKey && deletedSet.has(emailKey))) return;
+      const existing = map.get(u.id);
+      if (!existing) {
+        map.set(u.id, u);
+      } else {
+        const existingTs = existing.updatedAt ? Date.parse(existing.updatedAt) : 0;
+        const incomingTs = u.updatedAt ? Date.parse(u.updatedAt) : 0;
+        if (incomingTs >= existingTs) {
+          map.set(u.id, { ...existing, ...u });
+        }
+      }
+    });
+    return Array.from(map.values());
+  };
+
+  const mergeServerManagers = (
+    current: ServerManagerProfile[],
+    incoming: ServerManagerProfile[],
+    deletedMgrSet: Set<string>
+  ): ServerManagerProfile[] => {
+    const map = new Map<string, ServerManagerProfile>();
+    current.forEach((m) => {
+      if (!m?.id) return;
+      const emailKey = (m.email || '').toLowerCase();
+      if (deletedMgrSet.has(m.id) || deletedMgrSet.has(m.userId) || (emailKey && deletedMgrSet.has(emailKey))) return;
+      map.set(m.userId || m.id, m);
+    });
+    incoming.forEach((m) => {
+      if (!m?.id) return;
+      const emailKey = (m.email || '').toLowerCase();
+      if (deletedMgrSet.has(m.id) || deletedMgrSet.has(m.userId) || (emailKey && deletedMgrSet.has(emailKey))) return;
+      const key = m.userId || m.id;
+      const existing = map.get(key);
+      if (!existing) {
+        map.set(key, m);
+      } else {
+        const existingTs = existing.updatedAt ? Date.parse(existing.updatedAt) : 0;
+        const incomingTs = m.updatedAt ? Date.parse(m.updatedAt) : 0;
+        if (incomingTs >= existingTs) {
+          map.set(key, { ...existing, ...m });
+        }
+      }
+    });
+    return Array.from(map.values());
+  };
+
+  // 1. Sync Smartlinks, Offers, Managers, and Users from Admin Browser Store to Server
   app.post('/api/sync/config', (req, res) => {
     const db = loadDb();
-    const { smartlinks, offers, users } = req.body || {};
+    const {
+      smartlinks,
+      offers,
+      users,
+      managers,
+      deletedUsers,
+      deletedManagers,
+      registrationMode,
+      isAdminSync,
+    } = req.body || {};
 
-    if (Array.isArray(smartlinks)) {
-      db.smartlinks = smartlinks;
-    }
-    if (Array.isArray(offers)) {
-      db.offers = offers;
-    }
-    if (Array.isArray(users)) {
-      db.users = users;
+    // Only allow full config push when triggered by an authenticated Admin session,
+    // so new visitors opening the signup/landing page NEVER overwrite server state!
+    if (isAdminSync === true) {
+      if (Array.isArray(deletedUsers)) {
+        const dSet = new Set([...(db.deletedUsers || []), ...deletedUsers]);
+        db.deletedUsers = Array.from(dSet);
+      }
+      if (Array.isArray(deletedManagers)) {
+        const dmSet = new Set([...(db.deletedManagers || []), ...deletedManagers]);
+        db.deletedManagers = Array.from(dmSet);
+      }
+
+      const deletedUserSet = new Set(db.deletedUsers || []);
+      const deletedMgrSet = new Set(db.deletedManagers || []);
+
+      if (Array.isArray(smartlinks)) {
+        db.smartlinks = smartlinks;
+        db.hasAdminSyncedCatalog = true;
+      }
+      if (Array.isArray(offers)) {
+        db.offers = offers;
+        db.hasAdminSyncedCatalog = true;
+      }
+      if (Array.isArray(users)) {
+        db.users = mergeServerUsers(db.users, users, deletedUserSet);
+      }
+      if (Array.isArray(managers)) {
+        db.managers = mergeServerManagers(db.managers, managers, deletedMgrSet);
+      }
+      if (registrationMode === 'auto_approval' || registrationMode === 'manual_approval') {
+        db.registrationMode = registrationMode;
+      }
+      if (typeof req.body?.autoDailyMidnightReset === 'boolean') {
+        db.autoDailyMidnightReset = req.body.autoDailyMidnightReset;
+      }
+      saveDb(db);
     }
 
-    if (typeof req.body?.autoDailyMidnightReset === 'boolean') {
-      db.autoDailyMidnightReset = req.body.autoDailyMidnightReset;
-    }
-
-    saveDb(db);
     return res.json({
       success: true,
       counts: {
         smartlinks: db.smartlinks.length,
         offers: db.offers.length,
         users: db.users.length,
+        managers: db.managers.length,
       },
     });
   });
 
-  // 1b. Clear server clicks & conversions on daily midnight reset
+  // 1a. Register a new publisher/user from ANY Chrome browser and persist on server immediately
+  app.post('/api/users/register', (req, res) => {
+    const db = loadDb();
+    const { user, referralCode } = req.body || {};
+    if (!user || !user.email || !user.name) {
+      return res.status(400).json({ success: false, error: 'Missing required user fields.' });
+    }
+
+    const cleanEmail = String(user.email).trim().toLowerCase();
+    const existing = db.users.find((u) => (u.email || '').toLowerCase() === cleanEmail);
+    if (existing) {
+      return res.status(409).json({
+        success: false,
+        error: 'এই ইমেইল দিয়ে ইতিমধ্যেই একটি অ্যাকাউন্ট তৈরি করা আছে। অনুগ্রহ করে Member Login থেকে লগইন করুন।',
+      });
+    }
+
+    // Re-ensure email/id are not blocked in deletedUsers if registering fresh
+    db.deletedUsers = (db.deletedUsers || []).filter(
+      (d) => d !== user.id && d !== cleanEmail
+    );
+
+    // Resolve referral code on server too (handles cases where visitor's browser didn't have manager list cached yet)
+    const cleanRef = String(referralCode || '').trim().toUpperCase();
+    const superAdminUser = db.users.find((u) => u.role === 'super_admin');
+    const adminRefCode = (superAdminUser?.referralCode || 'ADMIN100').toUpperCase();
+    const isAdminReferral = Boolean(
+      cleanRef &&
+        (cleanRef === adminRefCode || cleanRef === 'ADMIN100' || cleanRef === 'USER_ADMIN')
+    );
+
+    let assignedManagerId = user.assignedManagerId;
+    let referredByManagerId = user.referredByManagerId;
+
+    if (!isAdminReferral && cleanRef) {
+      const matchedMgr = db.managers.find(
+        (m) =>
+          (m.referralCode || '').toUpperCase() === cleanRef ||
+          (m.userId || '').toUpperCase() === cleanRef ||
+          (m.id || '').toUpperCase() === cleanRef
+      );
+      if (matchedMgr) {
+        assignedManagerId = matchedMgr.userId;
+        referredByManagerId = matchedMgr.userId;
+      }
+    } else if (isAdminReferral) {
+      assignedManagerId = undefined;
+      referredByManagerId = undefined;
+    }
+
+    const maxAccNum = db.users.reduce(
+      (max, u) => (typeof u.accountNumber === 'number' && u.accountNumber > max ? u.accountNumber : max),
+      100
+    );
+
+    const newUser: ServerUser = {
+      ...user,
+      accountNumber: Math.max(Number(user.accountNumber || 0), maxAccNum + 1),
+      referredByManagerId,
+      assignedManagerId,
+      status:
+        db.registrationMode === 'auto_approval'
+          ? 'active'
+          : user.status || 'pending',
+      updatedAt: new Date().toISOString(),
+    };
+
+    db.users.unshift(newUser);
+
+    if (newUser.assignedManagerId) {
+      const mgr = db.managers.find((m) => m.userId === newUser.assignedManagerId);
+      if (mgr) {
+        mgr.assignedPublisherCount = db.users.filter(
+          (u) =>
+            u.role === 'publisher' &&
+            (u.assignedManagerId === mgr.userId || u.referredByManagerId === mgr.userId)
+        ).length;
+        mgr.updatedAt = new Date().toISOString();
+      }
+    }
+
+    saveDb(db);
+    return res.json({ success: true, user: newUser });
+  });
+
+  // 1b. Upsert a user (and optional manager profile) when Admin/Manager approves, edits, creates, or requests access
+  app.post('/api/users/upsert', (req, res) => {
+    const db = loadDb();
+    const { user, managerProfile } = req.body || {};
+
+    if (user && user.id) {
+      const cleanEmail = (user.email || '').toLowerCase();
+      db.deletedUsers = (db.deletedUsers || []).filter(
+        (d) => d !== user.id && (!cleanEmail || d !== cleanEmail)
+      );
+      const stampedUser = { ...user, updatedAt: user.updatedAt || new Date().toISOString() };
+      const idx = db.users.findIndex((u) => u.id === user.id);
+      if (idx !== -1) {
+        db.users[idx] = { ...db.users[idx], ...stampedUser };
+      } else {
+        db.users.unshift(stampedUser);
+      }
+    }
+
+    if (managerProfile && managerProfile.id) {
+      const cleanMgrEmail = (managerProfile.email || '').toLowerCase();
+      db.deletedManagers = (db.deletedManagers || []).filter(
+        (d) =>
+          d !== managerProfile.id &&
+          d !== managerProfile.userId &&
+          (!cleanMgrEmail || d !== cleanMgrEmail)
+      );
+      const stampedMgr = {
+        ...managerProfile,
+        updatedAt: managerProfile.updatedAt || new Date().toISOString(),
+      };
+      const mIdx = db.managers.findIndex(
+        (m) => m.userId === managerProfile.userId || m.id === managerProfile.id
+      );
+      if (mIdx !== -1) {
+        db.managers[mIdx] = { ...db.managers[mIdx], ...stampedMgr };
+      } else {
+        db.managers.unshift(stampedMgr);
+      }
+    }
+
+    saveDb(db);
+    return res.json({ success: true });
+  });
+
+  // 1c. Delete a user or manager globally so it never resurrects from other browsers
+  app.post('/api/users/delete', (req, res) => {
+    const db = loadDb();
+    const { userId, email, isManager, managerId } = req.body || {};
+    if (!userId && !managerId) {
+      return res.status(400).json({ success: false, error: 'Missing userId' });
+    }
+
+    const delUsers = new Set(db.deletedUsers || []);
+    if (userId) delUsers.add(userId);
+    if (email) delUsers.add(String(email).toLowerCase());
+    db.deletedUsers = Array.from(delUsers);
+
+    db.users = db.users.filter(
+      (u) => u.id !== userId && (!email || (u.email || '').toLowerCase() !== String(email).toLowerCase())
+    );
+
+    if (isManager || managerId) {
+      const delMgrs = new Set(db.deletedManagers || []);
+      if (managerId) delMgrs.add(managerId);
+      if (userId) delMgrs.add(userId);
+      if (email) delMgrs.add(String(email).toLowerCase());
+      db.deletedManagers = Array.from(delMgrs);
+
+      db.managers = db.managers.filter(
+        (m) =>
+          m.id !== managerId &&
+          m.userId !== userId &&
+          (!email || (m.email || '').toLowerCase() !== String(email).toLowerCase())
+      );
+
+      db.users.forEach((u) => {
+        if (u.assignedManagerId === userId) {
+          u.assignedManagerId = undefined;
+          u.updatedAt = new Date().toISOString();
+        }
+      });
+    }
+
+    saveDb(db);
+    return res.json({ success: true });
+  });
+
+  // 1d. Clear server clicks & conversions on daily midnight reset
   app.post('/api/sync/daily-reset', (_req, res) => {
     const db = loadDb();
     db.clicks = [];
@@ -416,11 +752,19 @@ async function startServer() {
     return res.json({ success: true, resetDate: db.lastDailyResetAsiaDhaka });
   });
 
-  // 2. Pull Server-Recorded Clicks & External Postback Conversions back into Browser Store
+  // 2. Pull Server-Recorded Clicks, Conversions, Users, Managers & Catalog back into Browser Store
   app.get('/api/sync/events', (_req, res) => {
     const db = loadDb();
     return res.json({
       success: true,
+      users: db.users,
+      managers: db.managers,
+      deletedUsers: db.deletedUsers || [],
+      deletedManagers: db.deletedManagers || [],
+      offers: db.hasAdminSyncedCatalog ? db.offers : undefined,
+      smartlinks: db.hasAdminSyncedCatalog ? db.smartlinks : undefined,
+      hasAdminSyncedCatalog: Boolean(db.hasAdminSyncedCatalog),
+      registrationMode: db.registrationMode || 'manual_approval',
       clicks: db.clicks.slice(0, 300),
       conversions: db.conversions.slice(0, 300),
       lastDailyResetAsiaDhaka: db.lastDailyResetAsiaDhaka,

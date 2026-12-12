@@ -60,10 +60,15 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // Push config (smartlinks, offers, users) to server & poll live HTTP clicks/postbacks
+  // Pull server state & poll live HTTP clicks/postbacks/users/managers
   useEffect(() => {
     checkDailyResetAsiaDhaka();
-    void syncConfigToServer().then(() => pullServerEvents());
+    const authUser = getAuthenticatedUser();
+    if (authUser?.role === 'super_admin') {
+      void syncConfigToServer().then(() => pullServerEvents());
+    } else {
+      void pullServerEvents();
+    }
 
     const intervalId = window.setInterval(() => {
       checkDailyResetAsiaDhaka();
@@ -81,6 +86,13 @@ export default function App() {
       window.removeEventListener('focus', handleFocus);
     };
   }, []);
+
+  // When Super Admin logs in, push Admin catalog/managers/settings and pull newly registered users
+  useEffect(() => {
+    if (currentUser?.role === 'super_admin') {
+      void syncConfigToServer().then(() => pullServerEvents());
+    }
+  }, [currentUser?.id, currentUser?.role]);
 
   // Global keyboard shortcut for search (⌘K or Ctrl+K)
   useEffect(() => {

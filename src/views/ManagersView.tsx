@@ -31,6 +31,7 @@ import {
   deleteManagerProfile,
   adminCreateUser,
   subscribeToStore,
+  getAppOrigin,
 } from '../lib/storage';
 
 interface ManagersViewProps {
@@ -167,7 +168,7 @@ export const ManagersView: React.FC<ManagersViewProps> = ({ currentUser, onStart
         address: editFormData.address.trim(),
         zipCode: editFormData.zipCode.trim(),
         referralCode: editFormData.referralCode.trim(),
-        referralUrl: `https://cpa.clickdealer.network/register?ref=${editFormData.referralCode.trim()}`,
+        referralUrl: `${getAppOrigin()}/?ref=${editFormData.referralCode.trim()}`,
         bio: editFormData.bio.trim(),
       },
       currentUser,
