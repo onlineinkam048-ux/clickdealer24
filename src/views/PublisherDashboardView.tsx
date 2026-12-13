@@ -33,6 +33,7 @@ import {
   getAppOrigin,
 } from '../lib/storage';
 import { ManagerContactCard } from '../components/ManagerContactCard';
+import { AdminContactCard } from '../components/AdminContactCard';
 import { KeyMetricsGrid } from '../components/KeyMetricsGrid';
 import { PerformanceTrendChart } from '../components/PerformanceTrendChart';
 
@@ -107,10 +108,18 @@ export const PublisherDashboardView: React.FC<PublisherDashboardViewProps> = ({
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
+  const hasAssignedManager = Boolean(
+    liveUser.assignedManagerId || liveUser.referredByManagerId
+  );
+
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
-      {/* YOUR DEDICATED AFFILIATE MANAGER — Displayed at the very top of every publisher account */}
-      <ManagerContactCard currentUser={currentUser} />
+      {/* Manager-referred publishers see their assigned Manager; Admin-referred / direct publishers see ONLY Admin */}
+      {hasAssignedManager ? (
+        <ManagerContactCard currentUser={liveUser} />
+      ) : (
+        <AdminContactCard currentUser={liveUser} />
+      )}
 
 
 

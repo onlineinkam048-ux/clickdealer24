@@ -1625,6 +1625,7 @@ export function adminCreateUser(
     avatar?: string;
     initialBalance?: number;
     assignedManagerId?: string;
+    referredByManagerId?: string;
   },
   adminUser: User
 ): { success: boolean; user?: User; error?: string } {
@@ -1633,6 +1634,19 @@ export function adminCreateUser(
   if (existing) {
     return { success: false, error: 'A user with this email address already exists.' };
   }
+
+  const isCreatedByManager = adminUser.role === 'manager';
+  const effectiveRole: UserRole = isCreatedByManager ? 'publisher' : userData.role;
+  const effectiveAssignedManagerId = isCreatedByManager
+    ? adminUser.id
+    : effectiveRole === 'publisher'
+      ? userData.assignedManagerId || undefined
+      : undefined;
+  const effectiveReferredManagerId = isCreatedByManager
+    ? adminUser.id
+    : effectiveRole === 'publisher'
+      ? userData.referredByManagerId || userData.assignedManagerId || undefined
+      : undefined;
 
   const userId = `usr_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
   const initBal = Math.max(0, Number(userData.initialBalance || 0));
@@ -1645,7 +1659,7 @@ export function adminCreateUser(
     name: userData.name,
     email: userData.email,
     password: userData.password,
-    role: userData.role,
+    role: effectiveRole,
     status: userData.status,
     avatar:
       userData.avatar ||
@@ -1662,7 +1676,8 @@ export function adminCreateUser(
     telegram: userData.telegram,
     whatsapp: userData.whatsapp,
     bio: userData.bio,
-    assignedManagerId: userData.assignedManagerId,
+    assignedManagerId: effectiveAssignedManagerId,
+    referredByManagerId: effectiveReferredManagerId,
     balance: {
       total: initBal,
       paid: 0,
@@ -1717,17 +1732,36 @@ export function adminCreateUser(
     managers.unshift(newMgr);
     saveToStorage(STORAGE_KEYS.MANAGERS, managers);
     createdMgr = newMgr;
+  } else if (newUser.role === 'publisher' && effectiveAssignedManagerId) {
+    const managers = getAllManagers();
+    const mIdx = managers.findIndex(
+      (m) => m.userId === effectiveAssignedManagerId || m.id === effectiveAssignedManagerId
+    );
+    if (mIdx !== -1) {
+      managers[mIdx] = {
+        ...managers[mIdx],
+        assignedPublisherCount: users.filter(
+          (u) =>
+            u.role === 'publisher' &&
+            (u.assignedManagerId === managers[mIdx].userId ||
+              u.referredByManagerId === managers[mIdx].userId)
+        ).length,
+        updatedAt: now,
+      };
+      saveToStorage(STORAGE_KEYS.MANAGERS, managers);
+      createdMgr = managers[mIdx];
+    }
   }
 
   addAuditLog({
     adminId: adminUser.id,
     adminName: adminUser.name,
     adminEmail: adminUser.email,
-    action: 'USER_CREATED_BY_ADMIN',
+    action: isCreatedByManager ? 'USER_CREATED_BY_MANAGER' : 'USER_CREATED_BY_ADMIN',
     targetType: 'user',
     targetId: newUser.id,
     targetName: newUser.name,
-    details: `Super Admin provisioned new account: ${newUser.name} (${newUser.role}, ${newUser.status})`,
+    details: `${isCreatedByManager ? 'Manager' : 'Super Admin'} provisioned new account: ${newUser.name} (${newUser.role}, ${newUser.status})`,
   });
 
   notifyListeners();
@@ -3356,7 +3390,7 @@ export function saveSmartlink(
       smartlinkCode: code,
       name: smartlinkData.name.trim(),
       vertical: smartlinkData.vertical,
-      payoutModel: smartlinkData.payoutModel || 'CPA / CPL',
+      payoutModel: smartlinkData.payoutModel || 'PREMIUM SMARTLINK Free SignUp',
       targetGeos: smartlinkData.targetGeos && smartlinkData.targetGeos.length > 0 ? smartlinkData.targetGeos : ['ALL'],
       allowedDevices: smartlinkData.allowedDevices && smartlinkData.allowedDevices.length > 0 ? smartlinkData.allowedDevices : ['Windows', 'Android', 'iPhone', 'iPad', 'MacOS'],
       allowedTraffic: smartlinkData.allowedTraffic && smartlinkData.allowedTraffic.length > 0 ? smartlinkData.allowedTraffic : ['Social', 'Search', 'Native', 'Email'],

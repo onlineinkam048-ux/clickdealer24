@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Hourglass, Send, MessageCircle } from 'lucide-react';
 import { User } from '../types';
-import { getPlatformSettings, subscribeToStore } from '../lib/storage';
+import { getPlatformSettings, getAllManagers, getAllUsers, subscribeToStore } from '../lib/storage';
 
 interface PendingAccountViewProps {
   currentUser: User;
@@ -14,14 +14,38 @@ export const PendingAccountView: React.FC<PendingAccountViewProps> = ({
   onLogout,
 }) => {
   const [settings, setSettings] = useState(() => getPlatformSettings());
+  const [managers, setManagers] = useState(() => getAllManagers());
+  const [allUsers, setAllUsers] = useState(() => getAllUsers());
   const adminProfile = settings.adminProfile;
 
   useEffect(() => {
     const unsub = subscribeToStore(() => {
       setSettings(getPlatformSettings());
+      setManagers(getAllManagers());
+      setAllUsers(getAllUsers());
     });
     return () => unsub();
   }, []);
+
+  const targetManagerId =
+    currentUser.role === 'publisher'
+      ? currentUser.referredByManagerId || currentUser.assignedManagerId
+      : undefined;
+  const assignedManagerProfile = targetManagerId
+    ? managers.find((m) => m.userId === targetManagerId || m.id === targetManagerId)
+    : undefined;
+  const assignedManagerUser = targetManagerId
+    ? allUsers.find((u) => u.id === targetManagerId)
+    : undefined;
+  const contactTelegram = targetManagerId
+    ? assignedManagerUser?.telegram || assignedManagerProfile?.telegram || ''
+    : adminProfile?.telegram || '';
+  const contactWhatsapp = targetManagerId
+    ? assignedManagerUser?.whatsapp || assignedManagerProfile?.whatsapp || ''
+    : adminProfile?.whatsapp || '';
+  const contactName = targetManagerId
+    ? assignedManagerUser?.name || assignedManagerProfile?.name || 'নেটওয়ার্ক ম্যানেজার'
+    : 'নেটওয়ার্ক অ্যাডমিন';
 
   // Determine display role label
   const roleLabel = currentUser.role === 'manager' ? 'Manager' : 'Publisher';
@@ -105,23 +129,23 @@ export const PendingAccountView: React.FC<PendingAccountViewProps> = ({
         {/* Immediate Activation Contact Drawer */}
         <div className="p-3.5 bg-slate-900/90 border border-slate-800 rounded-2xl text-center space-y-2">
           <p className="text-xs text-slate-300 font-medium">
-            জরুরী অনুমোদনের জন্য নেটওয়ার্ক অ্যাডমিনের সাথে যোগাযোগ করুন (Need Fast Approval?)
+            জরুরী অনুমোদনের জন্য {contactName}-এর সাথে যোগাযোগ করুন (Need Fast Approval?)
           </p>
           <div className="flex items-center justify-center space-x-3 text-xs">
-            {adminProfile?.telegram && (
+            {contactTelegram && (
               <a
-                href={adminProfile.telegramUrl || `https://t.me/${adminProfile.telegram.replace('@', '')}`}
+                href={`https://t.me/${contactTelegram.replace('@', '')}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 flex items-center space-x-1.5 transition-colors font-semibold"
               >
                 <Send className="w-3 h-3" />
-                <span>Telegram: {adminProfile.telegram}</span>
+                <span>Telegram: {contactTelegram}</span>
               </a>
             )}
-            {adminProfile?.whatsapp && (
+            {contactWhatsapp && (
               <a
-                href={adminProfile.whatsappUrl || `https://wa.me/${adminProfile.whatsapp.replace(/[^0-9]/g, '')}`}
+                href={`https://wa.me/${contactWhatsapp.replace(/[^0-9]/g, '')}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 flex items-center space-x-1.5 transition-colors font-semibold"

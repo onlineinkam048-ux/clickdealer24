@@ -83,7 +83,7 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
   const [formName, setFormName] = useState('');
   const [formCode, setFormCode] = useState('');
   const [formVertical, setFormVertical] = useState('Dating / Adult');
-  const [formPayoutModel, setFormPayoutModel] = useState('CPA / CPL');
+  const [formPayoutModel, setFormPayoutModel] = useState('PREMIUM SMARTLINK Free SignUp');
   const [formGeos, setFormGeos] = useState('US, CA, UK, AU, DE');
   const [formAllowedDevices, setFormAllowedDevices] = useState<string[]>([
     'Windows',
@@ -251,13 +251,21 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
       : '0.0';
   const totalPooledOffers = smartlinks.reduce((acc, s) => acc + s.activeOfferCount, 0);
 
+  const getSmartlinkPayoutLabel = (sl: Smartlink) => {
+    const val = (sl.payoutModel || '').trim();
+    if (!val || val === 'CPA / CPL' || val === 'Revenue Share') {
+      return 'PREMIUM SMARTLINK Free SignUp';
+    }
+    return val;
+  };
+
   // Open Creator
   const handleOpenCreate = () => {
     setEditingSmartlink(null);
     setFormName('');
     setFormCode('');
     setFormVertical('Dating / Adult');
-    setFormPayoutModel('CPA / CPL');
+    setFormPayoutModel('PREMIUM SMARTLINK Free SignUp');
     setFormGeos('US, CA, UK, AU, DE, FR, IT, ES');
     setFormAllowedDevices(['Windows', 'Android', 'iPhone', 'iPad', 'MacOS']);
     setFormAllowedTraffic(['Facebook', 'TikTok', 'Google Ads', 'Social', 'Native', 'Email']);
@@ -282,7 +290,7 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
     setFormName(sl.name);
     setFormCode(sl.smartlinkCode);
     setFormVertical(sl.vertical);
-    setFormPayoutModel(sl.payoutModel);
+    setFormPayoutModel(getSmartlinkPayoutLabel(sl));
     setFormGeos(sl.targetGeos.join(', '));
     setFormAllowedDevices(sl.allowedDevices);
     setFormAllowedTraffic(sl.allowedTraffic);
@@ -590,7 +598,7 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
                       <strong className="text-indigo-300">
                         {reqSl.name} ({reqSl.smartlinkCode})
                       </strong>{' '}
-                      — Vertical: <strong className="text-emerald-400">{reqSl.vertical}</strong> ({reqSl.payoutModel})
+                      — Vertical: <strong className="text-emerald-400">{reqSl.vertical}</strong> ({getSmartlinkPayoutLabel(reqSl)})
                     </div>
                     {req.message && (
                       <div className="text-[11px] text-amber-200/90 bg-amber-950/40 border border-amber-500/20 px-2.5 py-1 rounded-lg">
@@ -913,7 +921,7 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
                           </span>
                         </div>
 
-                        {/* Title & Type */}
+                        {/* Title & Payout */}
                         <div className="flex items-baseline space-x-2 mt-0.5 min-w-0">
                           <button
                             onClick={() => setSelectedForDetails(sl)}
@@ -923,14 +931,25 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
                             {sl.name}
                           </button>
                           <span className="text-[10px] text-indigo-300 shrink-0 hidden md:inline font-mono">
-                            Type: <strong className="text-white font-bold">{sl.payoutModel}</strong>
+                            Payout: <strong className="text-emerald-300 font-bold">{getSmartlinkPayoutLabel(sl)}</strong>
                           </span>
                         </div>
                       </div>
                     </div>
 
-                    {/* Right: Compact Earnings / EPC / CR Box */}
-                    <div className="flex items-center space-x-2.5 self-end sm:self-center shrink-0 bg-slate-900/80 px-2.5 py-1 rounded-lg border border-slate-800">
+                    {/* Right: Compact Payout + Earnings / EPC / CR Box */}
+                    <div className="flex items-center space-x-2.5 self-end sm:self-center shrink-0 bg-slate-900/80 px-2.5 py-1.5 rounded-lg border border-slate-800">
+                      <div className="text-right">
+                        <span className="text-[9px] text-slate-400 uppercase font-semibold block leading-none">
+                          PAYOUT
+                        </span>
+                        <div className="mt-0.5 text-[10px] sm:text-[11px] font-black tracking-wide text-amber-300 leading-tight whitespace-nowrap">
+                          {getSmartlinkPayoutLabel(sl)}
+                        </div>
+                      </div>
+
+                      <div className="h-6 w-px bg-slate-800" />
+
                       <div className="text-right">
                         <span className="text-[9px] text-slate-400 uppercase font-semibold block leading-none">
                           {isAdmin && statsAccountId === 'all' ? 'NET REV' : 'MY EARN'}
@@ -1152,7 +1171,11 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
                   <div>
                     <h3 className="font-bold text-white text-sm leading-snug">{sl.name}</h3>
                     <p className="text-xs text-slate-400 line-clamp-2 mt-1">{sl.description}</p>
-                    <div className="mt-2.5 flex items-center justify-between bg-slate-950/80 border border-slate-800 rounded-lg px-2.5 py-1.5 text-[11px] font-mono">
+                    <div className="mt-2.5 flex items-center justify-between bg-indigo-950/50 border border-indigo-500/30 rounded-lg px-2.5 py-1.5 text-[10px]">
+                      <span className="text-slate-400 uppercase font-bold tracking-wider">PAYOUT</span>
+                      <span className="font-black text-amber-300">{getSmartlinkPayoutLabel(sl)}</span>
+                    </div>
+                    <div className="mt-2 flex items-center justify-between bg-slate-950/80 border border-slate-800 rounded-lg px-2.5 py-1.5 text-[11px] font-mono">
                       <span className="text-indigo-300">{st.clicks} Clicks • {st.conversions} Conv</span>
                       <span className="font-bold text-emerald-400">${st.revenue.toFixed(2)}</span>
                     </div>
@@ -1280,9 +1303,9 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
               {/* Smartlink Info Pill */}
               <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3 space-y-1.5">
                 <div className="flex items-center justify-between text-slate-400">
-                  <span>Vertical & Payout:</span>
+                  <span>Vertical &amp; Payout:</span>
                   <span className="text-white font-medium">
-                    {selectedForLink.vertical} • {selectedForLink.payoutModel}
+                    {selectedForLink.vertical} • {getSmartlinkPayoutLabel(selectedForLink)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-slate-400">
@@ -1370,8 +1393,10 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
                   <p className="text-white font-medium mt-0.5">{selectedForDetails.vertical}</p>
                 </div>
                 <div className="bg-slate-950 p-2.5 rounded-lg border border-slate-800">
-                  <span className="text-[10px] text-slate-500 uppercase font-semibold">Payout Model</span>
-                  <p className="text-white font-medium mt-0.5">{selectedForDetails.payoutModel}</p>
+                  <span className="text-[10px] text-slate-500 uppercase font-semibold">PAYOUT</span>
+                  <p className="text-amber-300 font-bold mt-0.5 text-[11px]">
+                    {getSmartlinkPayoutLabel(selectedForDetails)}
+                  </p>
                 </div>
                 <div className="bg-slate-950 p-2.5 rounded-lg border border-slate-800">
                   <span className="text-[10px] text-slate-500 uppercase font-semibold">Est. EPC</span>
@@ -1602,7 +1627,7 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
                 </div>
 
                 <div>
-                  <label className="block text-slate-300 font-semibold mb-1">Payout Model</label>
+                  <label className="block text-slate-300 font-semibold mb-1">Payout Option (PAYOUT)</label>
                   <select
                     value={formPayoutModel}
                     onChange={(e) => setFormPayoutModel(e.target.value)}
@@ -1610,6 +1635,7 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
                   >
                     {Array.from(
                       new Set([
+                        'PREMIUM SMARTLINK Free SignUp',
                         'Free SignUp',
                         'CPA / CPL',
                         'CPI / CPA',
@@ -2001,7 +2027,7 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
                 <div className="flex items-center justify-between">
                   <span className="text-slate-400">Vertical &amp; Model:</span>
                   <span className="font-semibold text-emerald-300">
-                    {activeSmartlinkForRequest.vertical} • {activeSmartlinkForRequest.payoutModel}
+                    {activeSmartlinkForRequest.vertical} • {getSmartlinkPayoutLabel(activeSmartlinkForRequest)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">

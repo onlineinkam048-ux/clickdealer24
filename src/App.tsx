@@ -36,7 +36,6 @@ import { PostbackSettingsView } from './views/PostbackSettingsView';
 import { InvoiceManagementView } from './views/InvoiceManagementView';
 import { UserInvoiceView } from './views/UserInvoiceView';
 import { SmartlinksView } from './views/SmartlinksView';
-import { LandingPageView } from './components/LandingPageView';
 import { MaintenanceView } from './views/MaintenanceView';
 import { AccountLinkBreakdownView } from './views/AccountLinkBreakdownView';
 
@@ -128,25 +127,34 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Check if visitor arrived via a referral, signup, or login link (e.g. ?ref=ADMIN100, ?signup=1, ?login=1, /login, /register)
-  const [authPageMode, setAuthPageMode] = useState<'login' | 'register' | null>(() => {
+  // Default visitor directly to dedicated Register or Login page (skip landing page)
+  const [forceAuthGate, setForceAuthGate] = useState<boolean>(() => {
     try {
       const params = new URLSearchParams(window.location.search);
-      if (params.get('login') || window.location.pathname === '/login') return 'login';
-      if (
+      const path = window.location.pathname.toLowerCase();
+      return Boolean(
         params.get('ref') ||
-        params.get('ref_code') ||
-        params.get('signup') ||
-        params.get('register') ||
-        window.location.pathname === '/register' ||
-        window.location.pathname === '/signup'
-      ) {
-        return 'register';
-      }
+          params.get('ref_code') ||
+          params.get('register') ||
+          params.get('signup') ||
+          params.get('login') ||
+          path === '/register' ||
+          path === '/signup' ||
+          path === '/login'
+      );
     } catch {
-      return null;
+      return false;
     }
-    return null;
+  });
+
+  const [authPageMode, setAuthPageMode] = useState<'login' | 'register'>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('login') || window.location.pathname.toLowerCase() === '/login') return 'login';
+    } catch {
+      return 'register';
+    }
+    return 'register';
   });
 
   const handleStartChatWithUser = (targetUserId: string) => {
@@ -159,6 +167,8 @@ export default function App() {
   const handleLogout = () => {
     localStorage.removeItem(STORAGE_KEYS.CURRENT_USER_ID);
     setCurrentUser(null);
+    setForceAuthGate(false);
+    setAuthPageMode('login');
     setAuthModalMode('login');
     setIsAuthModalOpen(false);
   };
@@ -268,44 +278,22 @@ export default function App() {
     }
   };
 
-  // DEDICATED SIGN UP / LOGIN STANDALONE VIEW (When guest chooses Sign Up or Login):
-  if (!currentUser && authPageMode) {
+  // DIRECT STANDALONE REGISTER / LOGIN PAGE (No Landing Page; always opens on Admin/Manager referral links):
+  if (!currentUser || forceAuthGate) {
     return (
       <AuthModal
         isOpen={true}
         isDedicatedPage={true}
         initialMode={authPageMode}
-        onClose={() => {
-          setAuthPageMode(null);
-          try {
-            window.history.replaceState({}, '', '/');
-          } catch {
-            // ignore
-          }
-        }}
         onSuccessLogin={(u) => {
           setCurrentUser(u);
-          setAuthPageMode(null);
+          setForceAuthGate(false);
           setActiveView('dashboard');
           try {
             window.history.replaceState({}, '', '/');
           } catch {
             // ignore
           }
-        }}
-      />
-    );
-  }
-
-  // PROFESSIONAL LANDING PAGE VIEW (When not logged in and not in auth screen):
-  if (!currentUser) {
-    return (
-      <LandingPageView
-        onLoginClick={() => setAuthPageMode('login')}
-        onRegisterClick={() => setAuthPageMode('register')}
-        onSuccessLogin={(u) => {
-          setCurrentUser(u);
-          setActiveView('dashboard');
         }}
       />
     );

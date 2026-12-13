@@ -11,15 +11,11 @@ import {
   AlertCircle,
   Layers,
   Building2,
-  MapPin,
   CheckCircle2,
   ArrowRight,
   Check,
   Eye,
   EyeOff,
-  LogIn,
-  KeyRound,
-  ShieldCheck,
 } from 'lucide-react';
 import { User as UserType } from '../types';
 import {
@@ -84,11 +80,17 @@ export const PUBLISHER_VERTICAL_OPTIONS = [
 
 interface AuthModalProps {
   isOpen: boolean;
-  onClose: () => void;
+  onClose?: () => void;
   onSuccessLogin: (user: UserType) => void;
   initialMode?: 'login' | 'register' | 'forgot';
   isDedicatedPage?: boolean;
 }
+
+const glassInputClass =
+  'w-full px-3.5 py-2.5 bg-white/[0.05] border border-white/15 rounded-xl text-xs text-white placeholder:text-white/35 shadow-[inset_0_2px_4px_rgba(0,0,0,0.25)] transition-all focus:outline-none focus:border-emerald-400 focus:bg-white/[0.08] focus:shadow-[0_0_14px_rgba(16,185,129,0.28)]';
+
+const fieldLabelClass =
+  'block text-[10px] font-semibold uppercase tracking-[0.8px] text-white/75 mb-1.5';
 
 export const AuthModal: React.FC<AuthModalProps> = ({
   isOpen,
@@ -101,8 +103,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [notice, setNotice] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [dynamicVerticals, setDynamicVerticals] = useState<string[]>(() => getVerticalCategories());
-  const [users, setUsers] = useState<UserType[]>(() => getAllUsers());
-  const [managers, setManagers] = useState(() => getAllManagers());
   const [settings, setSettings] = useState(() => getPlatformSettings());
 
   // Email OTP verification states
@@ -116,8 +116,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   React.useEffect(() => {
     const unsub = subscribeToStore(() => {
       setDynamicVerticals(getVerticalCategories());
-      setUsers(getAllUsers());
-      setManagers(getAllManagers());
       setSettings(getPlatformSettings());
     });
     return () => unsub();
@@ -145,10 +143,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [address, setAddress] = useState('');
   const [country, setCountry] = useState('Bangladesh');
-  const [website, setWebsite] = useState('');
-  const [trafficSource, setTrafficSource] = useState('Facebook Ads & SEO');
+  const [website] = useState('');
+  const [trafficSource] = useState('Facebook Ads & SEO');
   // CRITICAL: Verticals are NOT pre-selected (empty by default as requested)
   const [selectedVerticals, setSelectedVerticals] = useState<string[]>([]);
   const [verticalError, setVerticalError] = useState(false);
@@ -172,18 +171,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   // Auto-detect referral code from URL parameter
   React.useEffect(() => {
-    if (isOpen) {
+    if (isOpen || isDedicatedPage) {
       try {
         const urlParams = new URLSearchParams(window.location.search);
         const ref = urlParams.get('ref') || urlParams.get('ref_code');
         if (ref) {
           setReferralCode(ref.toUpperCase());
         }
-      } catch (e) {
+      } catch {
         // ignore
       }
     }
-  }, [isOpen]);
+  }, [isOpen, isDedicatedPage]);
 
   const toggleVertical = (vertId: string) => {
     setVerticalError(false);
@@ -318,6 +317,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             )
           : undefined;
 
+      const matchedManagerUser =
+        !isAdminReferral && cleanRef && !matchedManager
+          ? latestUsers.find(
+              (u) =>
+                u.role === 'manager' &&
+                ((u.referralCode || '').toUpperCase() === cleanRef ||
+                  u.id.toUpperCase() === cleanRef)
+            )
+          : undefined;
+
+      const resolvedManagerUserId = matchedManager
+        ? matchedManager.userId
+        : matchedManagerUser
+          ? matchedManagerUser.id
+          : undefined;
+
       const initialStatus = latestSettings.registrationMode === 'auto_approval' ? 'active' : 'pending';
       const newAccountNumber = getNextUserAccountNumber();
 
@@ -340,15 +355,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         telegram: telegram ? (telegram.startsWith('@') ? telegram : `@${telegram}`) : '',
         whatsapp,
         referralCode: `PUB${Math.floor(1000 + Math.random() * 9000)}`,
-        referredByManagerId: matchedManager ? matchedManager.userId : undefined,
-        assignedManagerId: matchedManager ? matchedManager.userId : undefined,
+        referredByManagerId: resolvedManagerUserId,
+        assignedManagerId: resolvedManagerUserId,
         balance: { total: 0, paid: 0, available: 0, pending: 0 },
         isOnline: true,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         statusReason:
           initialStatus === 'pending'
-            ? matchedManager
+            ? resolvedManagerUserId
               ? 'Application under review by your assigned Affiliate Manager.'
               : 'Application under direct Admin review.'
             : undefined,
@@ -375,7 +390,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         details: `New publisher application submitted (${accountType}). Country: ${country}. Status: ${createdUser.status}. Telegram: ${telegram}. WhatsApp: ${whatsapp}`,
       });
 
-      onClose();
+      onClose?.();
     } finally {
       setIsSubmitting(false);
     }
@@ -391,7 +406,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       const res = await loginUserWithServer(loginEmail.trim(), loginPassword);
       if (res.success && res.user) {
         onSuccessLogin(res.user);
-        onClose();
+        onClose?.();
       } else {
         setNotice(res.error || 'Account not found with this email. Please check credentials or register.');
         setTimeout(() => setNotice(null), 4000);
@@ -413,50 +428,48 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   const containerClasses = isDedicatedPage
-    ? "min-h-screen bg-[#080a18] text-slate-100 flex flex-col items-center justify-center p-3 sm:p-6 py-10 antialiased selection:bg-[#9b72ff] selection:text-white relative overflow-hidden"
-    : "fixed inset-0 z-50 bg-[#080a18]/90 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto relative";
+    ? 'min-h-screen bg-gradient-to-br from-[#2d060b] via-[#091310] to-[#042c20] text-slate-100 flex flex-col items-center justify-center px-3 py-8 sm:py-10 antialiased selection:bg-emerald-500 selection:text-white relative overflow-x-hidden'
+    : 'fixed inset-0 z-50 bg-[#140608]/85 backdrop-blur-md flex items-start sm:items-center justify-center p-3 py-6 overflow-y-auto relative';
+
+  const cardHeading =
+    mode === 'register'
+      ? 'Join Our Universe'
+      : mode === 'login'
+      ? 'Welcome Back'
+      : 'Reset Password';
 
   return (
     <div className={containerClasses} style={{ perspective: '1200px' }}>
-      {/* 3D animated cosmic backdrop & perspective horizon grid */}
-      <div className="absolute inset-0 pointer-events-none overflow-hidden select-none">
-        {/* 3D Perspective Horizon Grid */}
+      {/* Red-Green Cosmic Backdrop & 3D Perspective Horizon Grid */}
+      <div className="fixed inset-0 pointer-events-none overflow-hidden select-none">
         <div
           className="absolute inset-x-0 bottom-0 h-3/4 opacity-30"
           style={{
             backgroundImage: `
-              linear-gradient(to right, rgba(66,221,245,0.2) 1px, transparent 1px),
-              linear-gradient(to bottom, rgba(155,114,255,0.2) 1px, transparent 1px)
+              linear-gradient(to right, rgba(239,68,68,0.22) 1px, transparent 1px),
+              linear-gradient(to bottom, rgba(16,185,129,0.24) 1px, transparent 1px)
             `,
             backgroundSize: '45px 45px',
             transform: 'perspective(450px) rotateX(65deg) scale(2.2)',
             transformOrigin: 'bottom center',
           }}
         />
-        {/* 3D Luminous neon spheres & ambient glow */}
-        <div className="absolute -top-32 -left-32 w-[450px] h-[450px] bg-[#9b72ff]/30 rounded-full blur-[110px] animate-pulse" />
-        <div className="absolute -bottom-32 -right-32 w-[450px] h-[450px] bg-[#42ddf5]/25 rounded-full blur-[110px] animate-pulse" style={{ animationDelay: '1.2s' }} />
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[700px] bg-radial from-[#9b72ff]/10 via-[#42ddf5]/5 to-transparent rounded-full blur-[120px]" />
+        <div className="absolute -top-32 -left-32 w-[480px] h-[480px] bg-red-600/35 rounded-full blur-[115px] animate-pulse" />
+        <div
+          className="absolute -bottom-32 -right-32 w-[480px] h-[480px] bg-emerald-500/30 rounded-full blur-[115px] animate-pulse"
+          style={{ animationDelay: '1.2s' }}
+        />
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[650px] h-[650px] bg-radial from-rose-600/10 via-emerald-500/10 to-transparent rounded-full blur-[120px]" />
       </div>
 
-      <div className="bg-[#12162d]/95 backdrop-blur-2xl border border-white/20 rounded-3xl max-w-lg w-full max-h-[92vh] overflow-y-auto p-6 sm:p-8 shadow-[0_30px_70px_rgba(0,0,0,0.85),0_0_50px_rgba(155,114,255,0.25)] relative z-10 my-auto transition-all">
-        {onClose && (
-          <button
-            onClick={onClose}
-            title="হোমপেজে ফিরে যান"
-            className="absolute top-5 right-5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white/80 hover:text-white cursor-pointer flex items-center gap-1.5 text-xs transition-colors"
-          >
-            <span>হোম</span>
-            <X className="w-3.5 h-3.5" />
-          </button>
-        )}
-
-        {/* Brand header */}
-        <div className="text-center pb-4 border-b border-white/10">
-          <div className="inline-flex items-center space-x-2.5">
+      {/* Centered Narrow Register / Auth Wrapper */}
+      <div className="w-full max-w-[460px] relative z-10 my-auto">
+        {/* Top Centered Brand Logo above the Glass Card */}
+        <div className="text-center mb-5">
+          <div className="inline-flex items-center justify-center gap-2.5 drop-shadow-[0_0_20px_rgba(255,255,255,0.2)]">
             {settings.brandLogo ? (
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-[#9b72ff] to-[#42ddf5] p-[1.5px] shrink-0">
-                <div className="w-full h-full bg-[#0b0f19] rounded-[10px] overflow-hidden flex items-center justify-center">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-red-500 to-emerald-400 p-[1.5px] shrink-0 shadow-[0_0_20px_rgba(16,185,129,0.3)]">
+                <div className="w-full h-full bg-[#09120f] rounded-[10px] overflow-hidden flex items-center justify-center">
                   <img
                     src={settings.brandLogo}
                     alt={settings.brandName || 'Logo'}
@@ -465,144 +478,207 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
               </div>
             ) : (
-              <span className="text-2xl leading-none">☄</span>
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-red-600/30 to-emerald-600/30 border border-white/20 flex items-center justify-center text-xl shadow-[0_0_20px_rgba(16,185,129,0.25)]">
+                ☄
+              </div>
             )}
-            <span className="text-xl font-extrabold tracking-wider bg-gradient-to-r from-white via-[#c7b5ff] to-[#42ddf5] bg-clip-text text-transparent">
-              {settings.brandName || 'CLICKDEALER'}
-            </span>
-          </div>
-          <p className="text-xs text-[#a9aec8] mt-1">
-            {settings.brandTagline || 'Secure Affiliate Registration Gateway'}
-          </p>
-        </div>
-
-        {/* Active Referral Banner */}
-        {referralCode && mode === 'register' && (
-          <div className="mt-4 p-3 rounded-2xl bg-gradient-to-r from-emerald-950/80 via-slate-900 to-indigo-950/80 border border-emerald-500/40 text-xs text-emerald-200 flex items-center space-x-2.5">
-            <div className="w-7 h-7 rounded-lg bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center shrink-0 text-emerald-400">
-              <CheckCircle2 className="w-4 h-4" />
-            </div>
-            <div>
-              <p className="font-bold text-white text-[12px]">রেফারেল ইনভাইটেশন লিংক সক্রিয় আছে</p>
-              <p className="text-[11px] text-emerald-300/90">
-                রেফারেল কোড: <strong className="font-mono text-emerald-300 font-bold bg-emerald-950 px-1.5 py-0.5 rounded border border-emerald-700/50">{referralCode}</strong>
-              </p>
+            <div className="text-left">
+              <span
+                className="block text-xl sm:text-2xl font-extrabold tracking-wider bg-gradient-to-r from-white via-rose-200 to-emerald-300 bg-clip-text text-transparent"
+                style={{ fontFamily: "'Syne', 'Plus Jakarta Sans', sans-serif" }}
+              >
+                {settings.brandName || 'CLICKDEALER'}
+              </span>
+              <span className="block text-[10px] text-white/60 tracking-wide">
+                {settings.brandTagline || 'Performance Affiliate Network'}
+              </span>
             </div>
           </div>
-        )}
-
-        {notice && (
-          <div className="mt-4 p-3 rounded-xl bg-indigo-950/80 border border-indigo-500/40 text-xs text-indigo-200 flex items-center space-x-2">
-            <CheckCircle2 className="w-4 h-4 text-indigo-400 shrink-0" />
-            <span>{notice}</span>
-          </div>
-        )}
-
-        {/* Mode Selector */}
-        <div className="mt-4 flex rounded-xl bg-[#0b0d20] p-1 border border-white/10 text-xs font-semibold">
-          <button
-            onClick={() => setMode('register')}
-            className={`flex-1 py-2 rounded-lg transition-colors ${
-              mode === 'register' ? 'bg-gradient-to-r from-[#8755ff] to-[#24c9ec] text-white shadow-md' : 'text-[#a9aec8] hover:text-white'
-            }`}
-          >
-            Publisher Register
-          </button>
-          <button
-            onClick={() => setMode('login')}
-            className={`flex-1 py-2 rounded-lg transition-colors ${
-              mode === 'login' ? 'bg-gradient-to-r from-[#8755ff] to-[#24c9ec] text-white shadow-md' : 'text-[#a9aec8] hover:text-white'
-            }`}
-          >
-            Member Login
-          </button>
         </div>
 
-        {/* Register Form */}
-        {mode === 'register' && (
-          <form onSubmit={handleRegister} className="mt-4 space-y-3 text-xs">
-            {/* Account Type */}
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-semibold text-[#a9aec8] block">
-                Account Type *
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {(
-                  [
-                    {
-                      value: 'Individual / Affiliate Team Representative',
-                      label: 'Individual / Affiliate Team',
-                      icon: User,
-                    },
-                    {
-                      value: 'Company Representative',
-                      label: 'Company Representative',
-                      icon: Building2,
-                    },
-                  ] as const
-                ).map((option) => {
-                  const isSelected = accountType === option.value;
-                  const OptionIcon = option.icon;
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      onClick={() => setAccountType(option.value)}
-                      className={`flex items-center space-x-2 px-3 py-2 rounded-xl border text-left transition-all ${
-                        isSelected
-                          ? 'bg-[#9b72ff]/20 border-[#9b72ff] text-white shadow-sm'
-                          : 'bg-[#0b0d20] border-white/10 text-[#a9aec8] hover:text-white'
-                      }`}
-                    >
-                      <div
-                        className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 ${
-                          isSelected ? 'border-[#42ddf5] bg-[#42ddf5]' : 'border-white/20'
+        {/* Main Narrow Glassmorphic Card */}
+        <div
+          className={`bg-[#0e1413]/78 backdrop-blur-2xl border border-white/15 rounded-[22px] p-5 sm:p-7 shadow-[0_32px_80px_rgba(0,0,0,0.7),inset_0_1px_1px_rgba(255,255,255,0.2)] relative ${
+            !isDedicatedPage ? 'max-h-[85vh] overflow-y-auto' : ''
+          }`}
+        >
+          {onClose && !isDedicatedPage && (
+            <button
+              type="button"
+              onClick={onClose}
+              title="Close"
+              className="absolute top-4 right-4 p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white/80 hover:text-white cursor-pointer transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+
+          {/* Top Mode Tabs */}
+          <div className="flex rounded-xl bg-white/[0.04] p-1 border border-white/10 text-xs font-semibold mb-5">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('register');
+                setNotice(null);
+              }}
+              className={`flex-1 py-2 rounded-lg transition-all cursor-pointer ${
+                mode === 'register'
+                  ? 'bg-gradient-to-r from-red-600 to-emerald-600 text-white shadow-[0_4px_16px_rgba(16,185,129,0.3)]'
+                  : 'text-white/65 hover:text-white'
+              }`}
+            >
+              Publisher Register
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('login');
+                setNotice(null);
+              }}
+              className={`flex-1 py-2 rounded-lg transition-all cursor-pointer ${
+                mode === 'login'
+                  ? 'bg-gradient-to-r from-red-600 to-emerald-600 text-white shadow-[0_4px_16px_rgba(16,185,129,0.3)]'
+                  : 'text-white/65 hover:text-white'
+              }`}
+            >
+              Member Login
+            </button>
+          </div>
+
+          {/* Card Title & Glowing Red-Green Accent Bar */}
+          <div className="mb-5">
+            <h1
+              className="text-2xl sm:text-[26px] font-extrabold text-white tracking-tight leading-tight"
+              style={{ fontFamily: "'Syne', 'Plus Jakarta Sans', sans-serif" }}
+            >
+              {cardHeading}
+            </h1>
+            <div className="w-12 h-[3px] rounded-full bg-gradient-to-r from-red-500 to-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.75)] mt-1.5" />
+          </div>
+
+          {/* Active Referral Banner */}
+          {referralCode && mode === 'register' && (
+            <div className="mb-4 p-3 rounded-xl bg-emerald-500/10 border border-emerald-400/30 text-xs text-emerald-100 flex items-center gap-2.5">
+              <div className="w-7 h-7 rounded-lg bg-emerald-500/20 border border-emerald-400/35 flex items-center justify-center shrink-0 text-emerald-300">
+                <CheckCircle2 className="w-4 h-4" />
+              </div>
+              <div>
+                <p className="font-bold text-white text-[11px]">রেফারেল ইনভাইটেশন লিংক সক্রিয় আছে</p>
+                <p className="text-[11px] text-emerald-200/90 mt-0.5">
+                  রেফারেল কোড:{' '}
+                  <strong className="font-mono text-emerald-300 font-bold bg-black/40 px-1.5 py-0.5 rounded border border-emerald-400/30">
+                    {referralCode}
+                  </strong>
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Status / Error Notice */}
+          {notice && (
+            <div className="mb-4 p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 text-xs text-rose-100 flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span>{notice}</span>
+            </div>
+          )}
+
+          {/* REGISTER FORM (All existing options preserved, compact narrow layout) */}
+          {mode === 'register' && (
+            <form onSubmit={handleRegister} className="space-y-3.5">
+              {/* Account Type */}
+              <div>
+                <label className={fieldLabelClass}>
+                  Account Type <span className="text-[#ff3b30]">*</span>
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {(
+                    [
+                      {
+                        value: 'Individual / Affiliate Team Representative',
+                        label: 'Individual / Affiliate Team',
+                        icon: User,
+                      },
+                      {
+                        value: 'Company Representative',
+                        label: 'Company Representative',
+                        icon: Building2,
+                      },
+                    ] as const
+                  ).map((option) => {
+                    const isSelected = accountType === option.value;
+                    const OptionIcon = option.icon;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        onClick={() => setAccountType(option.value)}
+                        className={`flex items-center gap-2 px-3 py-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                          isSelected
+                            ? 'bg-emerald-500/15 border-emerald-400 text-white shadow-[0_0_12px_rgba(16,185,129,0.22)]'
+                            : 'bg-white/[0.04] border-white/15 text-white/65 hover:text-white hover:bg-white/[0.07]'
                         }`}
                       >
-                        {isSelected && <div className="w-1.5 h-1.5 rounded-full bg-[#080a18]" />}
-                      </div>
-                      <OptionIcon className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-[#42ddf5]' : 'text-[#a9aec8]'}`} />
-                      <span className="text-[11px] font-semibold leading-tight">{option.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className="text-[10px] font-semibold text-[#a9aec8]">Full Name (ফুল নাম) *</label>
-                <input
-                  type="text"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="e.g. Md Tanvir Hossain"
-                  className="w-full mt-1 px-3 py-2 bg-[#0b0d20] border border-white/15 rounded-xl text-white placeholder:text-slate-500 focus:border-[#42ddf5] focus:outline-none font-medium"
-                />
+                        <div
+                          className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 ${
+                            isSelected ? 'border-emerald-400 bg-emerald-400' : 'border-white/30'
+                          }`}
+                        >
+                          {isSelected && <div className="w-1.5 h-1.5 rounded-full bg-[#09120f]" />}
+                        </div>
+                        <OptionIcon
+                          className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-emerald-400' : 'text-white/50'}`}
+                        />
+                        <span className="text-[11px] font-semibold leading-tight">{option.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
-              <div>
-                <label className="text-[10px] font-semibold text-[#a9aec8]">Username (ইউজারনেম) *</label>
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. tanvir123"
-                  className="w-full mt-1 px-3 py-2 bg-[#0b0d20] border border-white/15 rounded-xl text-white placeholder:text-slate-500 focus:border-[#42ddf5] focus:outline-none font-medium"
-                />
-              </div>
-            </div>
+              {/* Full Name & Username */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className={fieldLabelClass}>
+                    Full Name (ফুল নাম) <span className="text-[#ff3b30]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="e.g. Md Tanvir Hossain"
+                    className={glassInputClass}
+                  />
+                </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {/* Email with OTP Verification Button */}
+                <div>
+                  <label className={fieldLabelClass}>
+                    Username (ইউজারনেম) <span className="text-[#ff3b30]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="e.g. tanvir123"
+                    className={glassInputClass}
+                  />
+                </div>
+              </div>
+
+              {/* Valid Gmail Address + OTP Verification */}
               <div>
-                <label className="text-[10px] font-semibold text-[#a9aec8] flex items-center justify-between">
-                  <span>Valid Gmail Address *</span>
-                  {emailVerified && <span className="text-emerald-400 font-bold">✓ ভেরিফাইড (Verified)</span>}
-                </label>
-                <div className="flex gap-1.5 mt-1">
+                <div className="flex items-center justify-between mb-2">
+                  <label className="text-[11px] font-semibold uppercase tracking-[1px] text-white/70">
+                    Valid Gmail Address <span className="text-[#ff3b30]">*</span>
+                  </label>
+                  {emailVerified && (
+                    <span className="text-[11px] text-emerald-400 font-bold">
+                      ✓ ভেরিফাইড (Verified)
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2.5">
                   <input
                     type="email"
                     required
@@ -610,340 +686,399 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="name@gmail.com"
-                    className="w-full px-3 py-2 bg-[#0b0d20] border border-white/15 rounded-xl text-white placeholder:text-slate-500 focus:border-[#42ddf5] focus:outline-none disabled:opacity-75"
+                    className={`${glassInputClass} disabled:opacity-70`}
                   />
                   {!emailVerified && (
                     <button
                       type="button"
                       onClick={handleSendOtp}
                       disabled={isSendingOtp}
-                      className="px-3 py-2 bg-gradient-to-r from-indigo-600 to-purple-600 hover:brightness-110 text-white font-bold rounded-xl whitespace-nowrap shrink-0 cursor-pointer text-[11px] shadow-md"
+                      className="px-4 py-2.5 bg-gradient-to-r from-red-600 to-emerald-600 hover:brightness-110 text-white font-bold rounded-xl whitespace-nowrap shrink-0 cursor-pointer text-[11px] shadow-[0_4px_14px_rgba(16,185,129,0.3)] transition-all disabled:opacity-60"
                     >
-                      {isSendingOtp ? 'পাঠানো হচ্ছে...' : emailOtpSent ? 'কোড আবার পাঠান' : 'কোড পাঠান'}
+                      {isSendingOtp
+                        ? 'পাঠানো হচ্ছে...'
+                        : emailOtpSent
+                        ? 'কোড আবার পাঠান'
+                        : 'কোড পাঠান'}
                     </button>
                   )}
                 </div>
               </div>
 
-              <div>
-                <label className="text-[10px] font-semibold text-[#a9aec8]">Password *</label>
-                <div className="relative">
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full mt-1 pl-3 pr-8 py-2 bg-[#0b0d20] border border-white/15 rounded-xl text-white focus:border-[#42ddf5] focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-2.5 top-3 text-slate-400 hover:text-white"
-                  >
-                    {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* OTP Verification Input Box (Appears after code is sent) */}
-            {emailOtpSent && !emailVerified && (
-              <div className="p-3.5 rounded-2xl bg-indigo-950/70 border border-indigo-500/50 space-y-2.5 shadow-lg animate-in fade-in">
-                <div className="flex items-center justify-between">
-                  <p className="text-[11px] font-semibold text-indigo-200">
-                    📨 আপনার জিমেইলে পাঠানো ৬ ডিজিটের ভেরিফিকেশন কোড:
-                  </p>
-                  {lastDevCode && (
+              {/* OTP Verification Input Box */}
+              {emailOtpSent && !emailVerified && (
+                <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-400/35 space-y-2.5 shadow-lg">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[11px] font-semibold text-emerald-100">
+                      📨 আপনার জিমেইলে পাঠানো ৬ ডিজিটের ভেরিফিকেশন কোড:
+                    </p>
+                    {lastDevCode && (
+                      <button
+                        type="button"
+                        onClick={() => setEnteredOtp(lastDevCode)}
+                        className="text-[11px] text-emerald-300 hover:underline font-mono font-bold cursor-pointer"
+                      >
+                        কোড বসান ({lastDevCode})
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      maxLength={6}
+                      value={enteredOtp}
+                      onChange={(e) => setEnteredOtp(e.target.value)}
+                      placeholder="কোড লিখুন (যেমন: 123456)"
+                      className="w-full px-3 py-2 bg-black/50 border border-emerald-400/45 rounded-xl text-white font-mono tracking-[0.25em] text-center text-sm font-bold focus:border-emerald-400 focus:outline-none"
+                    />
                     <button
                       type="button"
-                      onClick={() => setEnteredOtp(lastDevCode)}
-                      className="text-[10px] text-[#42ddf5] hover:underline font-mono font-bold cursor-pointer"
+                      onClick={handleVerifyOtp}
+                      disabled={isVerifyingOtp}
+                      className="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-500 hover:brightness-110 text-white font-bold rounded-xl whitespace-nowrap shrink-0 text-xs cursor-pointer shadow-md"
                     >
-                      কোড বসান ({lastDevCode})
+                      {isVerifyingOtp ? 'যাচাই হচ্ছে...' : 'ভেরিফাই করুন'}
                     </button>
-                  )}
+                  </div>
                 </div>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    maxLength={6}
-                    value={enteredOtp}
-                    onChange={(e) => setEnteredOtp(e.target.value)}
-                    placeholder="কোড লিখুন (যেমন: 123456)"
-                    className="w-full px-3 py-2 bg-[#0b0d20] border border-indigo-400 rounded-xl text-white font-mono tracking-widest text-center text-sm font-bold focus:border-[#42ddf5] focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleVerifyOtp}
-                    disabled={isVerifyingOtp}
-                    className="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-500 hover:brightness-110 text-white font-bold rounded-xl whitespace-nowrap shrink-0 text-xs cursor-pointer shadow-md"
-                  >
-                    {isVerifyingOtp ? 'যাচাই হচ্ছে...' : 'ভেরিফাই করুন'}
-                  </button>
-                </div>
-              </div>
-            )}
+              )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className="text-[10px] font-semibold text-[#a9aec8]">Password *</label>
-                <div className="relative">
+              {/* Password & Confirm Password */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className={fieldLabelClass}>
+                    Password <span className="text-[#ff3b30]">*</span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className={`${glassInputClass} pr-9`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-white/45 hover:text-white cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className={fieldLabelClass}>
+                    Confirm Password <span className="text-[#ff3b30]">*</span>
+                  </label>
                   <input
                     type={showPassword ? 'text' : 'password'}
                     required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="w-full mt-1 pl-3 pr-8 py-2 bg-[#0b0d20] border border-white/15 rounded-xl text-white focus:border-[#42ddf5] focus:outline-none"
+                    className={glassInputClass}
                   />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-2.5 top-3 text-slate-400 hover:text-white"
-                  >
-                    {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                  </button>
                 </div>
               </div>
 
-              <div>
-                <label className="text-[10px] font-semibold text-[#a9aec8]">Confirm Password *</label>
-                <input
-                  type="password"
-                  required
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full mt-1 px-3 py-2 bg-[#0b0d20] border border-white/15 rounded-xl text-white focus:border-[#42ddf5] focus:outline-none"
-                />
-              </div>
-            </div>
+              {/* Telegram & WhatsApp */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className={fieldLabelClass}>
+                    Telegram (Required) <span className="text-[#ff3b30]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={telegram}
+                    onChange={(e) => setTelegram(e.target.value)}
+                    placeholder="@your_telegram"
+                    className={glassInputClass}
+                  />
+                </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className="text-[10px] font-semibold text-[#a9aec8]">Telegram (Required) *</label>
-                <input
-                  type="text"
-                  required
-                  value={telegram}
-                  onChange={(e) => setTelegram(e.target.value)}
-                  placeholder="@your_telegram"
-                  className="w-full mt-1 px-3 py-2 bg-[#0b0d20] border border-white/15 rounded-xl text-white focus:border-[#42ddf5] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="text-[10px] font-semibold text-[#a9aec8]">WhatsApp (Required) *</label>
-                <input
-                  type="text"
-                  required
-                  value={whatsapp}
-                  onChange={(e) => setWhatsapp(e.target.value)}
-                  placeholder="+880 1700..."
-                  className="w-full mt-1 px-3 py-2 bg-[#0b0d20] border border-white/15 rounded-xl text-white focus:border-[#42ddf5] focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className="text-[10px] font-semibold text-[#a9aec8]">Country *</label>
-                <select
-                  required
-                  value={country}
-                  onChange={(e) => setCountry(e.target.value)}
-                  className="w-full mt-1 px-3 py-2 bg-[#0b0d20] border border-white/15 rounded-xl text-white focus:border-[#42ddf5] focus:outline-none"
-                >
-                  {['Bangladesh', 'United States', 'United Kingdom', 'Canada', 'Australia', 'Germany', 'United Arab Emirates', 'India', 'Malaysia', 'Singapore'].map((c) => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </select>
+                <div>
+                  <label className={fieldLabelClass}>
+                    WhatsApp (Required) <span className="text-[#ff3b30]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={whatsapp}
+                    onChange={(e) => setWhatsapp(e.target.value)}
+                    placeholder="+880 1700..."
+                    className={glassInputClass}
+                  />
+                </div>
               </div>
 
-              <div>
-                <label className="text-[10px] font-semibold text-[#a9aec8]">Address *</label>
-                <div className="relative">
+              {/* Country & Address */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className={fieldLabelClass}>
+                    Country <span className="text-[#ff3b30]">*</span>
+                  </label>
+                  <select
+                    required
+                    value={country}
+                    onChange={(e) => setCountry(e.target.value)}
+                    className={`${glassInputClass} [&>option]:bg-[#0e1413] [&>option]:text-white`}
+                  >
+                    {[
+                      'Bangladesh',
+                      'United States',
+                      'United Kingdom',
+                      'Canada',
+                      'Australia',
+                      'Germany',
+                      'United Arab Emirates',
+                      'India',
+                      'Malaysia',
+                      'Singapore',
+                    ].map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className={fieldLabelClass}>
+                    Address <span className="text-[#ff3b30]">*</span>
+                  </label>
                   <input
                     type="text"
                     required
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
                     placeholder="City, Street, ZIP"
-                    className="w-full mt-1 px-3 py-2 bg-[#0b0d20] border border-white/15 rounded-xl text-white focus:border-[#42ddf5] focus:outline-none"
+                    className={glassInputClass}
                   />
                 </div>
               </div>
-            </div>
 
-            {/* Verticals Selection - CRITICAL: NOT pre-selected by default */}
-            <div className="p-3 rounded-2xl bg-[#0b0d20] border border-white/10 space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="text-[11px] font-bold text-white flex items-center space-x-1.5">
-                  <Layers className="w-3.5 h-3.5 text-[#42ddf5]" />
-                  <span>Verticals (ভার্টিক্যাল নির্বাচন করুন) *</span>
-                </label>
-                <span className="text-[10px] px-2 py-0.5 rounded-full font-mono font-bold bg-[#9b72ff]/20 text-[#c7b5ff] border border-[#9b72ff]/40">
-                  {selectedVerticals.length} Selected
-                </span>
-              </div>
+              {/* Verticals Selection (NOT pre-selected by default) */}
+              <div className="p-3 rounded-xl bg-white/[0.03] border border-white/12 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-[10px] font-semibold uppercase tracking-[0.8px] text-white/80 flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>
+                      Verticals (ভার্টিক্যাল নির্বাচন করুন) <span className="text-[#ff3b30]">*</span>
+                    </span>
+                  </label>
+                  <span className="text-[10px] px-2 py-0.5 rounded-full font-mono font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">
+                    {selectedVerticals.length} Selected
+                  </span>
+                </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {dynamicVerticals.map((vertName) => {
-                  const preset = PUBLISHER_VERTICAL_OPTIONS.find(
-                    (p) => p.id.toLowerCase() === vertName.toLowerCase()
-                  );
-                  const isChecked = selectedVerticals.includes(vertName);
-                  const Icon = preset ? preset.icon : Layers;
-                  return (
-                    <button
-                      type="button"
-                      key={vertName}
-                      onClick={() => toggleVertical(vertName)}
-                      className={`flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-semibold border transition-all text-left cursor-pointer ${
-                        isChecked
-                          ? 'bg-[#9b72ff]/30 border-[#9b72ff] text-white shadow-sm'
-                          : 'bg-[#12162d] border-white/10 text-[#a9aec8] hover:text-white'
-                      }`}
-                    >
-                      <div className="flex items-center space-x-1.5 min-w-0">
-                        <Icon className={`w-3.5 h-3.5 shrink-0 ${isChecked ? 'text-white' : 'text-[#42ddf5]'}`} />
-                        <span className="truncate">{vertName}</span>
-                      </div>
-                      <div
-                        className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 ml-1 transition-colors ${
-                          isChecked ? 'bg-[#42ddf5] border-[#42ddf5] text-[#080a18]' : 'border-white/20 bg-black/40'
+                <div className="grid grid-cols-2 gap-2">
+                  {dynamicVerticals.map((vertName) => {
+                    const preset = PUBLISHER_VERTICAL_OPTIONS.find(
+                      (p) => p.id.toLowerCase() === vertName.toLowerCase()
+                    );
+                    const isChecked = selectedVerticals.includes(vertName);
+                    const Icon = preset ? preset.icon : Layers;
+                    return (
+                      <button
+                        type="button"
+                        key={vertName}
+                        onClick={() => toggleVertical(vertName)}
+                        className={`flex items-center justify-between px-2.5 py-2 rounded-xl text-[11px] font-semibold border transition-all text-left cursor-pointer ${
+                          isChecked
+                            ? 'bg-emerald-500/15 border-emerald-400 text-white shadow-[0_0_10px_rgba(16,185,129,0.2)]'
+                            : 'bg-white/[0.04] border-white/12 text-white/65 hover:text-white hover:bg-white/[0.08]'
                         }`}
                       >
-                        {isChecked && <Check className="w-3 h-3 stroke-[3]" />}
-                      </div>
-                    </button>
-                  );
-                })}
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <Icon
+                            className={`w-3.5 h-3.5 shrink-0 ${isChecked ? 'text-emerald-400' : 'text-white/50'}`}
+                          />
+                          <span className="truncate">{vertName}</span>
+                        </div>
+                        <div
+                          className={`w-3.5 h-3.5 rounded-[4px] border flex items-center justify-center shrink-0 ml-1 transition-colors ${
+                            isChecked
+                              ? 'bg-emerald-400 border-emerald-400 text-[#09120f]'
+                              : 'border-white/25 bg-black/30'
+                          }`}
+                        >
+                          {isChecked && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {verticalError && (
+                  <div className="p-2 rounded-xl bg-rose-950/80 border border-rose-500/40 text-[11px] text-rose-200 flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                    <span>দয়া করে কমপক্ষে একটি ভার্টিক্যাল নির্বাচন করুন।</span>
+                  </div>
+                )}
               </div>
 
-              {verticalError && (
-                <div className="mt-1.5 p-2 rounded-xl bg-rose-950/80 border border-rose-500/40 text-[11px] text-rose-300 flex items-center space-x-1.5">
-                  <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                  <span>দয়া করে কমপক্ষে একটি ভার্টিক্যাল নির্বাচন করুন।</span>
-                </div>
-              )}
-            </div>
+              {/* Referral Code */}
+              <div>
+                <label className={fieldLabelClass}>Referral Code (ঐচ্ছিক)</label>
+                <input
+                  type="text"
+                  value={referralCode}
+                  onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
+                  placeholder="e.g. ADMIN100"
+                  className={`${glassInputClass} font-mono`}
+                />
+              </div>
 
-            <div>
-              <label className="text-[10px] font-semibold text-[#c7b5ff]">Referral Code (ঐচ্ছিক)</label>
-              <input
-                type="text"
-                value={referralCode}
-                onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
-                placeholder="e.g. ADMIN100"
-                className="w-full mt-1 px-3 py-2 bg-[#0b0d20] border border-white/15 rounded-xl text-white font-mono text-xs focus:border-[#42ddf5] focus:outline-none"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={isSubmitting || !emailVerified}
-              className="w-full mt-4 py-3 bg-gradient-to-r from-[#8755ff] to-[#24c9ec] hover:brightness-110 disabled:opacity-50 text-white rounded-xl font-bold transition-all shadow-[0_10px_25px_rgba(120,74,255,0.35)] flex items-center justify-center space-x-2 cursor-pointer"
-            >
-              <span>{isSubmitting ? 'অ্যাকাউন্ট তৈরি হচ্ছে...' : 'অ্যাকাউন্ট রেজিস্টার করুন'}</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </form>
-        )}
-
-        {/* Login Form */}
-        {mode === 'login' && (
-          <form onSubmit={handleLogin} className="mt-4 space-y-3.5 text-xs">
-            <div>
-              <label className="text-[10px] font-semibold text-[#a9aec8]">Email Address</label>
-              <input
-                type="email"
-                required
-                value={loginEmail}
-                onChange={(e) => setLoginEmail(e.target.value)}
-                placeholder="name@gmail.com"
-                className="w-full mt-1 px-3 py-2.5 bg-[#0b0d20] border border-white/15 rounded-xl text-white focus:border-[#42ddf5] focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="text-[10px] font-semibold text-[#a9aec8]">Password</label>
-              <input
-                type="password"
-                required
-                value={loginPassword}
-                onChange={(e) => setLoginPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full mt-1 px-3 py-2.5 bg-[#0b0d20] border border-white/15 rounded-xl text-white focus:border-[#42ddf5] focus:outline-none"
-              />
-            </div>
-
-            <div className="flex justify-end items-center text-[11px]">
-              <button
-                type="button"
-                onClick={() => setMode('forgot')}
-                className="text-[#42ddf5] hover:underline cursor-pointer"
-              >
-                Forgot Password?
-              </button>
-            </div>
-
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="w-full py-3 bg-gradient-to-r from-[#8755ff] to-[#24c9ec] hover:brightness-110 disabled:opacity-60 text-white rounded-xl font-bold transition-all shadow-[0_10px_25px_rgba(120,74,255,0.35)] cursor-pointer"
-            >
-              {isSubmitting ? 'Signing In...' : 'লগইন করুন'}
-            </button>
-          </form>
-        )}
-
-        {/* Forgot Password Flow */}
-        {mode === 'forgot' && (
-          <form onSubmit={handleForgot} className="mt-4 space-y-3.5 text-xs">
-            <p className="text-[#a9aec8]">
-              আপনার নিবন্ধিত জিমেইল দিন। আমরা পাসওয়ার্ড রিসেট করার নির্দেশিকা পাঠিয়ে দেব।
-            </p>
-            <div>
-              <label className="text-[10px] font-semibold text-[#a9aec8]">Registered Email</label>
-              <input
-                type="email"
-                required
-                value={forgotEmail}
-                onChange={(e) => setForgotEmail(e.target.value)}
-                placeholder="your@gmail.com"
-                className="w-full mt-1 px-3 py-2.5 bg-[#0b0d20] border border-white/15 rounded-xl text-white focus:border-[#42ddf5] focus:outline-none"
-              />
-            </div>
-            <div className="flex justify-between items-center pt-2">
-              <button
-                type="button"
-                onClick={() => setMode('login')}
-                className="text-[#a9aec8] hover:text-white cursor-pointer"
-              >
-                ← লগইন পেজে ফিরে যান
-              </button>
+              {/* Submit CTA Button */}
               <button
                 type="submit"
-                className="px-5 py-2.5 bg-gradient-to-r from-[#8755ff] to-[#24c9ec] text-white rounded-xl font-bold cursor-pointer"
+                disabled={isSubmitting || !emailVerified}
+                className="w-full mt-1 py-3 rounded-xl font-bold text-xs uppercase tracking-[1.2px] text-white bg-gradient-to-r from-red-600 via-rose-600 to-emerald-600 hover:brightness-110 shadow-[0_8px_22px_rgba(16,185,129,0.35)] hover:-translate-y-0.5 disabled:opacity-50 disabled:hover:translate-y-0 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                style={{ fontFamily: "'Syne', 'Plus Jakarta Sans', sans-serif" }}
               >
-                রিসেট লিংক পাঠান
+                <span>{isSubmitting ? 'অ্যাকাউন্ট তৈরি হচ্ছে...' : 'অ্যাকাউন্ট রেজিস্টার করুন'}</span>
+                <ArrowRight className="w-4 h-4" />
               </button>
-            </div>
-          </form>
-        )}
 
-        {onClose && (
-          <div className="mt-5 text-center pt-3 border-t border-white/10">
-            <button
-              type="button"
-              onClick={onClose}
-              className="text-xs text-[#a9aec8] hover:text-[#42ddf5] transition-colors cursor-pointer inline-flex items-center gap-1.5"
-            >
-              <span>← হোমপেজে ফিরে যান (Back to Homepage)</span>
-            </button>
-          </div>
-        )}
+              {/* Auth Switch Link */}
+              <div className="text-center pt-2 text-xs text-white/65">
+                Already have an account?{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('login');
+                    setNotice(null);
+                  }}
+                  className="text-emerald-400 font-bold hover:underline cursor-pointer"
+                >
+                  Member Login
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* LOGIN FORM */}
+          {mode === 'login' && (
+            <form onSubmit={handleLogin} className="space-y-4">
+              <div>
+                <label className={fieldLabelClass}>
+                  Email Address <span className="text-[#ff3b30]">*</span>
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={loginEmail}
+                  onChange={(e) => setLoginEmail(e.target.value)}
+                  placeholder="name@gmail.com"
+                  className={glassInputClass}
+                />
+              </div>
+
+              <div>
+                <label className={fieldLabelClass}>
+                  Password <span className="text-[#ff3b30]">*</span>
+                </label>
+                <div className="relative">
+                  <input
+                    type={showLoginPassword ? 'text' : 'password'}
+                    required
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className={`${glassInputClass} pr-9`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowLoginPassword(!showLoginPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-white/45 hover:text-white cursor-pointer"
+                  >
+                    {showLoginPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex justify-end items-center text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('forgot');
+                    setNotice(null);
+                  }}
+                  className="text-emerald-400 hover:underline font-medium cursor-pointer"
+                >
+                  Forgot Password?
+                </button>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="w-full py-3 rounded-xl font-bold text-xs uppercase tracking-[1.2px] text-white bg-gradient-to-r from-red-600 via-rose-600 to-emerald-600 hover:brightness-110 shadow-[0_8px_22px_rgba(16,185,129,0.35)] hover:-translate-y-0.5 disabled:opacity-50 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                style={{ fontFamily: "'Syne', 'Plus Jakarta Sans', sans-serif" }}
+              >
+                <span>{isSubmitting ? 'Signing In...' : 'লগইন করুন'}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+
+              <div className="text-center pt-2 text-xs text-white/65">
+                Don&apos;t have an account?{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('register');
+                    setNotice(null);
+                  }}
+                  className="text-emerald-400 font-bold hover:underline cursor-pointer"
+                >
+                  Publisher Register
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* FORGOT PASSWORD FORM */}
+          {mode === 'forgot' && (
+            <form onSubmit={handleForgot} className="space-y-4">
+              <p className="text-xs text-white/75 leading-relaxed">
+                আপনার নিবন্ধিত জিমেইল দিন। আমরা পাসওয়ার্ড রিসেট করার নির্দেশিকা পাঠিয়ে দেব।
+              </p>
+              <div>
+                <label className={fieldLabelClass}>
+                  Registered Email <span className="text-[#ff3b30]">*</span>
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={forgotEmail}
+                  onChange={(e) => setForgotEmail(e.target.value)}
+                  placeholder="your@gmail.com"
+                  className={glassInputClass}
+                />
+              </div>
+              <div className="flex justify-between items-center pt-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('login');
+                    setNotice(null);
+                  }}
+                  className="text-xs text-white/70 hover:text-emerald-400 cursor-pointer transition-colors"
+                >
+                  ← লগইন পেজে ফিরে যান
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 bg-gradient-to-r from-red-600 to-emerald-600 hover:brightness-110 text-white rounded-xl text-xs font-bold uppercase tracking-wider shadow-[0_6px_18px_rgba(16,185,129,0.3)] cursor-pointer transition-all"
+                >
+                  রিসেট লিংক পাঠান
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
       </div>
     </div>
   );

@@ -568,8 +568,8 @@ async function startServer() {
         (cleanRef === adminRefCode || cleanRef === 'ADMIN100' || cleanRef === 'USER_ADMIN')
     );
 
-    let assignedManagerId = user.assignedManagerId;
-    let referredByManagerId = user.referredByManagerId;
+    let assignedManagerId: string | undefined = undefined;
+    let referredByManagerId: string | undefined = undefined;
 
     if (!isAdminReferral && cleanRef) {
       const matchedMgr = db.managers.find(
@@ -578,13 +578,19 @@ async function startServer() {
           (m.userId || '').toUpperCase() === cleanRef ||
           (m.id || '').toUpperCase() === cleanRef
       );
-      if (matchedMgr) {
-        assignedManagerId = matchedMgr.userId;
-        referredByManagerId = matchedMgr.userId;
+      const matchedMgrUser = !matchedMgr
+        ? db.users.find(
+            (u) =>
+              u.role === 'manager' &&
+              ((u.referralCode || '').toUpperCase() === cleanRef ||
+                u.id.toUpperCase() === cleanRef)
+          )
+        : undefined;
+      const targetMgrUserId = matchedMgr?.userId || matchedMgrUser?.id;
+      if (targetMgrUserId) {
+        assignedManagerId = targetMgrUserId;
+        referredByManagerId = targetMgrUserId;
       }
-    } else if (isAdminReferral) {
-      assignedManagerId = undefined;
-      referredByManagerId = undefined;
     }
 
     const maxAccNum = db.users.reduce(

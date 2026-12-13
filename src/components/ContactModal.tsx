@@ -41,21 +41,24 @@ export const ContactModal: React.FC<ContactModalProps> = ({
         </div>
 
         <div className="mt-5 space-y-5">
-          <div>
-            <div className="text-[11px] font-bold text-purple-300 uppercase tracking-wider mb-2 flex items-center space-x-1">
-              <Briefcase className="w-3.5 h-3.5" />
-              <span>Assigned Affiliate Manager</span>
+          {currentUser.role === 'publisher' &&
+          Boolean(currentUser.assignedManagerId || currentUser.referredByManagerId) ? (
+            <div>
+              <div className="text-[11px] font-bold text-purple-300 uppercase tracking-wider mb-2 flex items-center space-x-1">
+                <Briefcase className="w-3.5 h-3.5" />
+                <span>নেটওয়ার্ক ম্যানেজার (Assigned Affiliate Manager)</span>
+              </div>
+              <ManagerContactCard currentUser={currentUser} />
             </div>
-            <ManagerContactCard currentUser={currentUser} />
-          </div>
-
-          <div>
-            <div className="text-[11px] font-bold text-rose-300 uppercase tracking-wider mb-2 flex items-center space-x-1">
-              <Shield className="w-3.5 h-3.5" />
-              <span>Network Executive Administrator (Super Admin)</span>
+          ) : (
+            <div>
+              <div className="text-[11px] font-bold text-rose-300 uppercase tracking-wider mb-2 flex items-center space-x-1">
+                <Shield className="w-3.5 h-3.5" />
+                <span>নেটওয়ার্ক অ্যাডমিন (Super Admin)</span>
+              </div>
+              <AdminContactCard currentUser={currentUser} />
             </div>
-            <AdminContactCard currentUser={currentUser} />
-          </div>
+          )}
         </div>
 
         <div className="mt-5 pt-4 border-t border-slate-800 flex justify-end">

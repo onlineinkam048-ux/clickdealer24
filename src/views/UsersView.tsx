@@ -144,6 +144,7 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
     zipCode: '',
     trafficSource: 'Facebook / Native Ads',
     verticals: ['Dating', 'Sweepstakes'] as string[],
+    avatar: '',
     initialBalance: 0,
     assignedManagerId: '',
   });
@@ -305,7 +306,7 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
         name: createFormData.name.trim(),
         email: createFormData.email.trim(),
         password: createFormData.password.trim(),
-        role: createFormData.role,
+        role: isManager ? 'publisher' : createFormData.role,
         status: createFormData.status,
         country: createFormData.country.trim(),
         city: createFormData.city.trim(),
@@ -317,8 +318,10 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
         whatsapp: createFormData.whatsapp.trim(),
         trafficSource: createFormData.trafficSource.trim(),
         verticals: createFormData.verticals,
-        initialBalance: Number(createFormData.initialBalance) || 0,
-        assignedManagerId: createFormData.assignedManagerId || undefined,
+        avatar: createFormData.avatar.trim() || undefined,
+        initialBalance: isManager ? 0 : Number(createFormData.initialBalance) || 0,
+        assignedManagerId: isManager ? currentUser.id : createFormData.assignedManagerId || undefined,
+        referredByManagerId: isManager ? currentUser.id : createFormData.assignedManagerId || undefined,
       },
       currentUser
     );
@@ -342,6 +345,7 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
         zipCode: '',
         trafficSource: 'Facebook / Native Ads',
         verticals: ['Dating', 'Sweepstakes'],
+        avatar: '',
         initialBalance: 0,
         assignedManagerId: '',
       });
@@ -446,31 +450,40 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
           </p>
         </div>
 
-        {isSuperAdmin && (
-          <button
-            onClick={() => setIsCreateModalOpen(true)}
-            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold flex items-center space-x-2 shadow-lg shadow-indigo-600/20 transition-all shrink-0 self-start sm:self-auto"
-          >
-            <Plus className="w-4 h-4" />
-            <span>নতুন অ্যাকাউন্ট যোগ করুন (Add Account)</span>
-          </button>
-        )}
-
-        {isManager && currentManagerProfile && (
-          <div className="flex items-center space-x-2 bg-gradient-to-r from-purple-950/60 to-indigo-950/60 border border-purple-500/30 px-3.5 py-2 rounded-xl shrink-0 shadow-md">
-            <div className="text-[11px]">
-              <span className="text-purple-300 font-semibold block text-[10px]">আপনার রেফারেল কোড (Auto Assign):</span>
-              <span className="text-white font-mono text-xs font-bold">{currentManagerProfile.referralCode}</span>
-            </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
+          {(isSuperAdmin || isManager) && (
             <button
-              onClick={handleCopyManagerLink}
-              className="px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white rounded-lg text-xs font-semibold flex items-center space-x-1.5 transition-all shadow"
+              onClick={() => {
+                setCreateFormData((prev) => ({
+                  ...prev,
+                  role: 'publisher',
+                  assignedManagerId: isManager ? currentUser.id : '',
+                }));
+                setIsCreateModalOpen(true);
+              }}
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold flex items-center space-x-2 shadow-lg shadow-indigo-600/20 transition-all"
             >
-              {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copiedLink ? 'কপি হয়েছে' : 'লিংক কপি'}</span>
+              <Plus className="w-4 h-4" />
+              <span>{isManager ? 'নতুন ইউজার যোগ করুন (Add User)' : 'নতুন অ্যাকাউন্ট যোগ করুন (Add Account)'}</span>
             </button>
-          </div>
-        )}
+          )}
+
+          {isManager && currentManagerProfile && (
+            <div className="flex items-center space-x-2 bg-gradient-to-r from-purple-950/60 to-indigo-950/60 border border-purple-500/30 px-3.5 py-2 rounded-xl shrink-0 shadow-md">
+              <div className="text-[11px]">
+                <span className="text-purple-300 font-semibold block text-[10px]">আপনার রেফারেল কোড (Auto Assign):</span>
+                <span className="text-white font-mono text-xs font-bold">{currentManagerProfile.referralCode}</span>
+              </div>
+              <button
+                onClick={handleCopyManagerLink}
+                className="px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white rounded-lg text-xs font-semibold flex items-center space-x-1.5 transition-all shadow"
+              >
+                {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedLink ? 'কপি হয়েছে' : 'লিংক কপি'}</span>
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Filter and Search Bar */}
@@ -620,13 +633,18 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
                         )}
                       </td>
                       <td className="py-3 px-4 text-slate-300">
-                        {assignedMgr ? (
+                        {u.role === 'manager' ? (
+                          <div className="flex items-center space-x-1 text-rose-300 font-medium">
+                            <Shield className="w-3 h-3 text-rose-400 shrink-0" />
+                            <span className="truncate">নেটওয়ার্ক অ্যাডমিন (Admin)</span>
+                          </div>
+                        ) : assignedMgr ? (
                           <div className="flex items-center space-x-1 text-purple-300 font-medium">
                             <Briefcase className="w-3 h-3 text-purple-400 shrink-0" />
                             <span className="truncate">{assignedMgr.name}</span>
                           </div>
                         ) : (
-                          <span className="text-slate-500 text-[11px]">Direct Network</span>
+                          <span className="text-slate-500 text-[11px]">Direct Network (Admin)</span>
                         )}
                       </td>
                       <td className="py-3 px-4 font-mono font-bold text-emerald-400">
@@ -1283,17 +1301,23 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
                   <label className="text-[11px] font-semibold text-slate-300 block mb-1">
                     রোল (Role) *
                   </label>
-                  <select
-                    value={createFormData.role}
-                    onChange={(e) =>
-                      setCreateFormData({ ...createFormData, role: e.target.value as UserRole })
-                    }
-                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-indigo-500 focus:outline-none"
-                  >
-                    <option value="publisher">পাবলিশার (Publisher)</option>
-                    <option value="manager">ম্যানেজার (Affiliate Manager)</option>
-                    <option value="support">সাপোর্ট কর্মী (Support)</option>
-                  </select>
+                  {isManager ? (
+                    <div className="w-full px-3 py-2 bg-purple-950/40 border border-purple-500/40 rounded-xl text-purple-200 font-semibold">
+                      পাবলিশার (আপনার অধীনে যুক্ত হবে)
+                    </div>
+                  ) : (
+                    <select
+                      value={createFormData.role}
+                      onChange={(e) =>
+                        setCreateFormData({ ...createFormData, role: e.target.value as UserRole })
+                      }
+                      className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-indigo-500 focus:outline-none"
+                    >
+                      <option value="publisher">পাবলিশার (Publisher)</option>
+                      <option value="manager">ম্যানেজার (Affiliate Manager)</option>
+                      <option value="support">সাপোর্ট কর্মী (Support)</option>
+                    </select>
+                  )}
                 </div>
 
                 <div>
@@ -1311,6 +1335,19 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
                     <option value="pending">পেন্ডিং অনুমোদন (Pending)</option>
                   </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                  ছবির লিংক (Photo / Avatar URL - ঐচ্ছিক)
+                </label>
+                <input
+                  type="text"
+                  value={createFormData.avatar}
+                  onChange={(e) => setCreateFormData({ ...createFormData, avatar: e.target.value })}
+                  placeholder="https://..."
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-indigo-500 focus:outline-none font-mono"
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1360,23 +1397,43 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
                   />
                 </div>
 
-                <div>
-                  <label className="text-[11px] font-semibold text-slate-300 block mb-1">
-                    প্রাথমিক ব্যালেন্স ($ USD)
-                  </label>
-                  <input
-                    type="number"
-                    step="1"
-                    value={createFormData.initialBalance}
-                    onChange={(e) =>
-                      setCreateFormData({
-                        ...createFormData,
-                        initialBalance: parseFloat(e.target.value) || 0,
-                      })
-                    }
-                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-emerald-400 font-mono font-bold focus:border-indigo-500 focus:outline-none"
-                  />
-                </div>
+                {isSuperAdmin ? (
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                      প্রাথমিক ব্যালেন্স ($ USD)
+                    </label>
+                    <input
+                      type="number"
+                      step="1"
+                      value={createFormData.initialBalance}
+                      onChange={(e) =>
+                        setCreateFormData({
+                          ...createFormData,
+                          initialBalance: parseFloat(e.target.value) || 0,
+                        })
+                      }
+                      className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-emerald-400 font-mono font-bold focus:border-indigo-500 focus:outline-none"
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                      ফোন নম্বর (Phone)
+                    </label>
+                    <input
+                      type="text"
+                      value={createFormData.phone}
+                      onChange={(e) =>
+                        setCreateFormData({
+                          ...createFormData,
+                          phone: e.target.value,
+                        })
+                      }
+                      placeholder="+8801700000000"
+                      className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-indigo-500 focus:outline-none"
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Full Address Details */}

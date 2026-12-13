@@ -92,6 +92,7 @@ export const ManagersView: React.FC<ManagersViewProps> = ({ currentUser, onStart
     name: '',
     email: '',
     password: '',
+    photo: '',
     phone: '',
     telegram: '@manager',
     whatsapp: '+8801700000000',
@@ -227,6 +228,7 @@ export const ManagersView: React.FC<ManagersViewProps> = ({ currentUser, onStart
         name: addFormData.name.trim(),
         email: addFormData.email.trim(),
         password: addFormData.password.trim(),
+        avatar: addFormData.photo.trim() || undefined,
         role: 'manager',
         status: addFormData.status,
         country: addFormData.country.trim() || 'Bangladesh',
@@ -249,6 +251,7 @@ export const ManagersView: React.FC<ManagersViewProps> = ({ currentUser, onStart
         name: '',
         email: '',
         password: '',
+        photo: '',
         phone: '',
         telegram: '@manager',
         whatsapp: '+8801700000000',
@@ -906,6 +909,19 @@ export const ManagersView: React.FC<ManagersViewProps> = ({ currentUser, onStart
                       <option value="suspended">Suspended (স্থগিত)</option>
                     </select>
                   </div>
+                </div>
+
+                <div className="mt-3">
+                  <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                    ম্যানেজার ছবির লিংক (Photo URL - ঐচ্ছিক)
+                  </label>
+                  <input
+                    type="text"
+                    value={addFormData.photo}
+                    onChange={(e) => setAddFormData({ ...addFormData, photo: e.target.value })}
+                    placeholder="https://..."
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none font-mono"
+                  />
                 </div>
               </div>
 
