@@ -38,6 +38,7 @@ import { UserInvoiceView } from './views/UserInvoiceView';
 import { SmartlinksView } from './views/SmartlinksView';
 import { LandingPageView } from './components/LandingPageView';
 import { MaintenanceView } from './views/MaintenanceView';
+import { AccountLinkBreakdownView } from './views/AccountLinkBreakdownView';
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(() => getAuthenticatedUser());
@@ -205,6 +206,9 @@ export default function App() {
 
       case 'reports':
         return <ReportsView currentUser={currentUser} />;
+
+      case 'link_breakdown':
+        return <AccountLinkBreakdownView currentUser={currentUser} />;
 
       case 'payments':
       case 'payment_history':

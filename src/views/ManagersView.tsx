@@ -297,12 +297,17 @@ export const ManagersView: React.FC<ManagersViewProps> = ({ currentUser, onStart
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-white tracking-wide flex items-center space-x-2">
-            <Briefcase className="w-5 h-5 text-purple-400" />
-            <span>অ্যাফিলিয়েট ম্যানেজার প্যানেল (Managers Roster & Control)</span>
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-xl font-bold text-white tracking-wide flex items-center space-x-2">
+              <Briefcase className="w-5 h-5 text-purple-400" />
+              <span>অ্যাফিলিয়েট ম্যানেজার প্যানেল (Managers Roster &amp; Control)</span>
+            </h2>
+            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">
+              মোট: {managers.length} জন (Unlimited)
+            </span>
+          </div>
           <p className="text-xs text-slate-400 mt-0.5">
-            ম্যানেজারদের বিবরণ, রেফারেল লিংক, পাবলিশার সংখ্যা পর্যবেক্ষণ, এডিট ও ডিলেট নিয়ন্ত্রণ।
+            ম্যানেজারদের বিবরণ, রেফারেল লিংক, পাবলিশার সংখ্যা পর্যবেক্ষণ, এডিট ও ডিলেট নিয়ন্ত্রণ — অ্যাডমিন আনলিমিটেড ম্যানেজার যোগ করতে পারবেন।
           </p>
         </div>
 

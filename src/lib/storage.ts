@@ -1290,7 +1290,12 @@ export function adminUpdateUser(
   let syncedMgrProfile: ManagerProfile | undefined;
 
   if (newRole === 'manager') {
-    const defaultRefCode = `REF-${updatedUser.name.replace(/\s+/g, '').slice(0, 4).toUpperCase()}${Math.floor(100 + Math.random() * 900)}`;
+    const existingCodes = new Set(managers.map((m) => m.referralCode.toUpperCase()));
+    const cleanPrefix = (updatedUser.name || 'MGR').replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase() || 'MGR';
+    let defaultRefCode = `REF-${cleanPrefix}${Math.floor(100 + Math.random() * 900)}`;
+    while (existingCodes.has(defaultRefCode.toUpperCase())) {
+      defaultRefCode = `REF-${cleanPrefix}${Math.floor(1000 + Math.random() * 9000)}`;
+    }
     if (mIndex !== -1) {
       managers[mIndex] = {
         ...managers[mIndex],
@@ -1313,7 +1318,7 @@ export function adminUpdateUser(
     } else {
       // Create manager profile
       const newMgr: ManagerProfile = {
-        id: `mgr_${Date.now()}`,
+        id: `mgr_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
         userId: updatedUser.id,
         accountNumber: updatedUser.accountNumber,
         name: updatedUser.name,
@@ -1335,6 +1340,9 @@ export function adminUpdateUser(
         totalTeamRevenue: 0,
         updatedAt: now,
       };
+      updatedUser.referralCode = defaultRefCode;
+      users[index] = updatedUser;
+      saveToStorage(STORAGE_KEYS.USERS, users);
       managers.push(newMgr);
       syncedMgrProfile = newMgr;
     }
@@ -1672,9 +1680,18 @@ export function adminCreateUser(
 
   if (newUser.role === 'manager') {
     const managers = getAllManagers();
-    const defaultRefCode = `REF-${newUser.name.replace(/\s+/g, '').slice(0, 4).toUpperCase()}${Math.floor(100 + Math.random() * 900)}`;
+    const existingCodes = new Set(managers.map((m) => m.referralCode.toUpperCase()));
+    const cleanPrefix = (newUser.name || 'MGR').replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase() || 'MGR';
+    let defaultRefCode = `REF-${cleanPrefix}${Math.floor(100 + Math.random() * 900)}`;
+    while (existingCodes.has(defaultRefCode.toUpperCase())) {
+      defaultRefCode = `REF-${cleanPrefix}${Math.floor(1000 + Math.random() * 9000)}`;
+    }
+    newUser.referralCode = defaultRefCode;
+    users[0] = newUser;
+    saveToStorage(STORAGE_KEYS.USERS, users);
+
     const newMgr: ManagerProfile = {
-      id: `mgr_${Date.now()}`,
+      id: `mgr_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       userId: newUser.id,
       accountNumber: newAccountNumber,
       name: newUser.name,

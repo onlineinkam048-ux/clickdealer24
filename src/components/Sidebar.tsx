@@ -152,6 +152,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               { id: 'smartlinks', label: 'Smartlinks', icon: <Zap className="w-4 h-4" /> },
               { id: 'conversions', label: 'Conversions', icon: <CheckSquare className="w-4 h-4" />, badge: counts.conversions || undefined, badgeColor: 'bg-indigo-500' },
               { id: 'reports', label: 'Performance Reports', icon: <BarChart3 className="w-4 h-4" /> },
+              { id: 'link_breakdown', label: 'Per-Link Earnings', icon: <Link2 className="w-4 h-4" /> },
             ],
           },
           {
