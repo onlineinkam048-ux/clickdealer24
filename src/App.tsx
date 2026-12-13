@@ -37,6 +37,7 @@ import { InvoiceManagementView } from './views/InvoiceManagementView';
 import { UserInvoiceView } from './views/UserInvoiceView';
 import { SmartlinksView } from './views/SmartlinksView';
 import { LandingPageView } from './components/LandingPageView';
+import { MaintenanceView } from './views/MaintenanceView';
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(() => getAuthenticatedUser());
@@ -50,6 +51,9 @@ export default function App() {
 
   // Direct chat trigger from other tables
   const [directChatUserId, setDirectChatUserId] = useState<string | undefined>(undefined);
+  const [maintenanceMode, setMaintenanceMode] = useState<boolean>(() =>
+    Boolean(getPlatformSettings().maintenanceMode)
+  );
 
   // Subscribe to reactive store changes & keep browser title/favicon aligned with Admin branding
   useEffect(() => {
@@ -71,6 +75,7 @@ export default function App() {
     applyBrandMeta();
     const unsubscribe = subscribeToStore(() => {
       setCurrentUser(getAuthenticatedUser());
+      setMaintenanceMode(Boolean(getPlatformSettings().maintenanceMode));
       applyBrandMeta();
     });
     return () => unsubscribe();
@@ -298,6 +303,23 @@ export default function App() {
           setCurrentUser(u);
           setActiveView('dashboard');
         }}
+      />
+    );
+  }
+
+  // WEBSITE UPDATE / MAINTENANCE MODE (Controlled by Admin):
+  // When checked by Admin, Managers & Users see the Bengali update notice instead of their dashboard.
+  if (maintenanceMode && currentUser.role !== 'super_admin') {
+    return (
+      <MaintenanceView
+        currentUser={currentUser}
+        onRefresh={() => {
+          void pullServerEvents().then(() => {
+            setCurrentUser(getAuthenticatedUser());
+            setMaintenanceMode(Boolean(getPlatformSettings().maintenanceMode));
+          });
+        }}
+        onLogout={handleLogout}
       />
     );
   }

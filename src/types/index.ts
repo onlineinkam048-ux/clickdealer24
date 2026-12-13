@@ -361,5 +361,6 @@ export interface PlatformSettings {
   verticalCategories?: string[];
   conversionTypes?: string[];
   autoDailyMidnightReset?: boolean;
+  maintenanceMode?: boolean;
   updatedAt?: string;
 }

@@ -77,6 +77,7 @@ export const INITIAL_PLATFORM_SETTINGS: PlatformSettings = {
   verticalCategories: DEFAULT_VERTICAL_CATEGORIES,
   conversionTypes: DEFAULT_CONVERSION_TYPES,
   autoDailyMidnightReset: true,
+  maintenanceMode: false,
 };
 
 export const INITIAL_USERS: User[] = [

@@ -34,6 +34,7 @@ import {
   Copy,
   Search,
   Link2,
+  Wrench,
 } from 'lucide-react';
 import { User, Conversion, TrackingClick, Smartlink } from '../types';
 import {
@@ -44,6 +45,7 @@ import {
   getAllClicks,
   getPaymentRequests,
   getPlatformSettings,
+  updatePlatformSettings,
   updateConversionStatus,
   getAsiaDhakaTimeString,
   getAsiaDhakaCurrentDateString,
@@ -90,7 +92,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [copiedAdminRef, setCopiedAdminRef] = useState(false);
   const [accountRoleFilter, setAccountRoleFilter] = useState<'all' | 'super_admin' | 'manager' | 'publisher'>('all');
   const [accountSearch, setAccountSearch] = useState('');
-  const settings = getPlatformSettings();
+  const [settings, setSettings] = useState(getPlatformSettings());
   const adminRefCode = currentUser.referralCode || 'ADMIN100';
   const adminRefLink = `${getAppOrigin()}/?ref=${adminRefCode}`;
 
@@ -103,6 +105,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       setClicks(getAllClicks());
       setPayments(getPaymentRequests());
       setCommissionStats(getAdminCommissionStats());
+      setSettings(getPlatformSettings());
     });
     return () => unsub();
   }, []);
@@ -446,6 +449,60 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
+
+      {/* Website Update / Maintenance Mode Control (Admin Quick Toggle) */}
+      <div
+        className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl border text-xs shadow-sm transition-colors ${
+          settings.maintenanceMode
+            ? 'bg-rose-950/40 border-rose-500/50 text-rose-100'
+            : 'bg-slate-900/90 border-emerald-500/30 text-slate-200'
+        }`}
+      >
+        <div className="flex items-start sm:items-center space-x-3">
+          <div
+            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+              settings.maintenanceMode
+                ? 'bg-rose-500/20 border-rose-500/40 text-rose-300'
+                : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+            }`}
+          >
+            <Wrench className="w-4 h-4" />
+          </div>
+          <div>
+            <div className="flex items-center flex-wrap gap-2">
+              <span className="font-bold text-white text-xs">
+                ওয়েবসাইট আপডেট মোড কন্ট্রোল (Manager &amp; User Access)
+              </span>
+              <span
+                className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                  settings.maintenanceMode
+                    ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                    : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                }`}
+              >
+                {settings.maintenanceMode ? 'আপডেট চলছে (লকড)' : 'সব ড্যাশবোর্ড ওপেন'}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              টিক চিহ্ন দিলে ম্যানেজার ও ইউজারদের একাউন্টে আপডেট চলার নোটিশ দেখাবে; টিক চিহ্ন তুলে দিলে সাথে সাথে ড্যাশবোর্ড ওপেন হবে।
+            </p>
+          </div>
+        </div>
+        <label className="flex items-center space-x-2.5 px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 hover:border-indigo-500/50 cursor-pointer shrink-0 select-none transition-colors">
+          <input
+            type="checkbox"
+            checked={Boolean(settings.maintenanceMode)}
+            onChange={(e) => {
+              const updated = updatePlatformSettings({ maintenanceMode: e.target.checked }, currentUser);
+              setSettings(updated);
+            }}
+            className="w-4 h-4 accent-rose-600 rounded cursor-pointer"
+          />
+          <span className="font-bold text-xs text-white">
+            {settings.maintenanceMode ? 'আপডেট চালু আছে ✓' : 'ওয়েবসাইট আপডেট চালু করুন'}
+          </span>
+        </label>
+      </div>
 
       {/* Notice Banner */}
       {settings.systemNotice && (

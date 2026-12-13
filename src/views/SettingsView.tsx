@@ -28,6 +28,7 @@ import {
   Tag,
   Plus,
   Clock,
+  Wrench,
 } from 'lucide-react';
 import { User, PlatformSettings, ManagerProfile } from '../types';
 import {
@@ -86,6 +87,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser: initial
     const unsub = subscribeToStore(() => {
       setVerticalCategories(getVerticalCategories());
       setConversionTypes(getConversionTypes());
+      setSettings((prev) => ({ ...prev, maintenanceMode: getPlatformSettings().maintenanceMode }));
     });
     return () => unsub();
   }, []);
@@ -418,15 +420,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser: initial
                 <div className="flex items-center space-x-2">
                   <h3 className="text-sm font-bold text-white tracking-wide">{currentUser.name}</h3>
                   <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase border ${
+                    className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
                       isSuperAdmin
-                        ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                        ? 'font-bengali-fancy bg-gradient-to-r from-red-700 via-rose-700 to-emerald-700 text-white border-emerald-400/40 shadow-sm'
                         : isManager
-                        ? 'bg-purple-500/15 text-purple-300 border-purple-500/30'
-                        : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                        ? 'uppercase bg-purple-500/15 text-purple-300 border-purple-500/30'
+                        : 'uppercase bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
                     }`}
                   >
-                    {isSuperAdmin ? 'Network ☄Admin' : isManager ? 'Affiliate Manager' : 'Active Publisher'}
+                    {isSuperAdmin ? 'নেটওয়ার্ক অ্যাডমিন' : isManager ? 'Affiliate Manager' : 'Active Publisher'}
                   </span>
                 </div>
                 <p className="text-xs text-slate-400 mt-0.5">
@@ -951,6 +953,44 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser: initial
                 onChange={(e) => setSettings({ ...settings, systemNotice: e.target.value })}
                 className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200"
               />
+            </div>
+
+            {/* Website Update / Maintenance Mode Control (Admin Toggle) */}
+            <div
+              className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
+                settings.maintenanceMode
+                  ? 'bg-rose-950/35 border-rose-500/50'
+                  : 'bg-slate-950/90 border-emerald-500/30'
+              }`}
+            >
+              <div className="space-y-1">
+                <div className="flex items-center space-x-2">
+                  <Wrench className={`w-4 h-4 ${settings.maintenanceMode ? 'text-rose-400' : 'text-emerald-400'}`} />
+                  <span className="text-xs font-bold text-white">
+                    ওয়েবসাইট আপডেট / মেইনটেন্যান্স মোড (Website Update Control)
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-300 leading-relaxed">
+                  টিক চিহ্ন দিলে ম্যানেজার ও ইউজারদের অ্যাকাউন্টে “এখন ওয়েবসাইট আপডেট চলছে, একটু অপেক্ষা করুন...” বার্তা দেখাবে। টিক চিহ্ন তুলে দিলে সবার ড্যাশবোর্ড আবার ওপেন হয়ে যাবে।
+                </p>
+              </div>
+              <label className="flex items-center space-x-2.5 px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-700 cursor-pointer shrink-0 select-none hover:border-indigo-500/50 transition-colors">
+                <input
+                  type="checkbox"
+                  checked={Boolean(settings.maintenanceMode)}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setSettings((prev) => ({ ...prev, maintenanceMode: checked }));
+                    updatePlatformSettings({ maintenanceMode: checked }, currentUser);
+                    setSavedNotice(true);
+                    setTimeout(() => setSavedNotice(false), 3000);
+                  }}
+                  className="w-4 h-4 accent-rose-600 rounded cursor-pointer"
+                />
+                <span className={`text-xs font-bold ${settings.maintenanceMode ? 'text-rose-300' : 'text-emerald-300'}`}>
+                  {settings.maintenanceMode ? 'আপডেট মোড চালু (লকড)' : 'ড্যাশবোর্ড ওপেন (স্বাভাবিক)'}
+                </span>
+              </label>
             </div>
 
             {/* Automatic 12:00 AM Daily Zero Reset Policy */}

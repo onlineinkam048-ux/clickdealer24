@@ -8,6 +8,10 @@
   --primary-green: #064e3b; /* Deep Green */
 }
 
+.font-bengali-fancy {
+  font-family: 'Baloo Da 2', 'Hind Siliguri', sans-serif;
+}
+
 @keyframes cosmicFloat {
   0%, 100% {
     transform: translateY(0px) rotate(0deg);

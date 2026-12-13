@@ -281,9 +281,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </h3>
 
             {/* Role Subtitle */}
-            <div className="flex items-center space-x-1 mt-0.5">
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full border bg-rose-500/10 text-rose-300 border-rose-500/30">
-                Network ☄Admin
+            <div className="flex items-center space-x-1 mt-1">
+              <span className="font-bengali-fancy text-[12px] font-bold tracking-wide px-3.5 py-0.5 rounded-full border border-emerald-400/50 bg-gradient-to-r from-red-700 via-rose-700 to-emerald-700 text-white shadow-md shadow-emerald-950/50">
+                নেটওয়ার্ক অ্যাডমিন
               </span>
             </div>
 
@@ -432,7 +432,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div
               className="relative cursor-pointer group"
               onClick={onToggleCollapse}
-              title={`Network Admin: ${adminProfile.fullName} (${adminProfile.email})`}
+              title={`নেটওয়ার্ক অ্যাডমিন: ${adminProfile.fullName} (${adminProfile.email})`}
             >
               <img
                 src={adminProfile.photo}

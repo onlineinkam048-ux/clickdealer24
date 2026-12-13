@@ -106,9 +106,9 @@ export const AdminContactCard: React.FC<AdminContactCardProps> = ({ currentUser,
               <h3 className="text-sm font-bold text-white tracking-wide">
                 {settings.adminProfile.fullName}
               </h3>
-              <span className="flex items-center space-x-0.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30">
+              <span className="font-bengali-fancy flex items-center space-x-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-gradient-to-r from-red-700 via-rose-700 to-emerald-700 text-white border border-emerald-400/40 shadow-sm">
                 <Shield className="w-2.5 h-2.5 mr-0.5" />
-                Network ☄Admin
+                নেটওয়ার্ক অ্যাডমিন
               </span>
             </div>
             <p className="text-xs text-slate-300 flex items-center space-x-1 mt-0.5">
