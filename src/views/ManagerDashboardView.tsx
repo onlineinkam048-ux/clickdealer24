@@ -755,29 +755,35 @@ export const ManagerDashboardView: React.FC<ManagerDashboardViewProps> = ({
           </div>
 
           <div className="mt-3 divide-y divide-slate-800/60">
-            {offers.slice(0, 4).map((off) => (
-              <div key={off.id} className="py-2.5 flex items-center justify-between text-xs">
-                <div className="min-w-0 pr-3">
-                  <div className="flex items-center space-x-1.5">
-                    <span className="font-semibold text-slate-200 truncate">{off.name}</span>
-                    <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-slate-800 text-indigo-300 border border-slate-700">
-                      {off.offerCode}
-                    </span>
-                  </div>
-                  <p className="text-[10px] text-slate-400 font-mono mt-0.5">
-                    {off.countries.join(', ')} • EPC: ${off.epc.toFixed(2)} • CR: {off.cr}%
-                  </p>
-                </div>
-                <div className="text-right shrink-0">
-                  <span className="font-extrabold text-emerald-400 font-mono text-xs">
-                    ${off.payout.toFixed(2)}
-                  </span>
-                  <p className="text-[10px] text-slate-400 uppercase font-mono">
-                    {off.approvalMode}
-                  </p>
-                </div>
+            {offers.length === 0 ? (
+              <div className="py-6 text-center text-slate-500 text-xs">
+                কোনো অফার নেই — অ্যাডমিন থেকে নতুন অফার যোগ করুন
               </div>
-            ))}
+            ) : (
+              offers.slice(0, 4).map((off) => (
+                <div key={off.id} className="py-2.5 flex items-center justify-between text-xs">
+                  <div className="min-w-0 pr-3">
+                    <div className="flex items-center space-x-1.5">
+                      <span className="font-semibold text-slate-200 truncate">{off.name}</span>
+                      <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-slate-800 text-indigo-300 border border-slate-700">
+                        {off.offerCode}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-slate-400 font-mono mt-0.5">
+                      {off.countries.join(', ')} • EPC: ${off.epc.toFixed(2)} • CR: {off.cr}%
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <span className="font-extrabold text-emerald-400 font-mono text-xs">
+                      ${off.payout.toFixed(2)}
+                    </span>
+                    <p className="text-[10px] text-slate-400 uppercase font-mono">
+                      {off.approvalMode}
+                    </p>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
       </div>

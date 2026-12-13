@@ -164,76 +164,14 @@ function getAsiaDhakaDateString(): string {
   }).format(new Date());
 }
 
-const DEFAULT_SERVER_SMARTLINKS: ServerSmartlink[] = [
-  {
-    id: 'sl_dating_global',
-    smartlinkCode: 'SL-DATING-PRO',
-    name: 'Global Dating & Casual Encounters Smartlink',
-    externalBaseUrl: 'https://offers.clickdealer.cpa/dating',
-    fallbackUrl: 'https://offers.clickdealer.cpa/dating',
-    status: 'active',
-    epc: 0.45,
-  },
-  {
-    id: 'sl_dating_684',
-    smartlinkCode: 'SL-DAT-684',
-    name: 'Dating & Casual Encounters Smartlink #684',
-    externalBaseUrl: 'https://offers.clickdealer.cpa/dating',
-    fallbackUrl: 'https://offers.clickdealer.cpa/dating',
-    status: 'active',
-    epc: 0.42,
-  },
-  {
-    id: 'sl_sweeps_tier1',
-    smartlinkCode: 'SL-SWEEPS-MAX',
-    name: 'Mega Sweepstakes & Vouchers Smartlink',
-    externalBaseUrl: 'https://offers.clickdealer.cpa/sweeps',
-    fallbackUrl: 'https://offers.clickdealer.cpa/sweeps',
-    status: 'active',
-    epc: 0.38,
-  },
-  {
-    id: 'sl_crypto_forex',
-    smartlinkCode: 'SL-CRYPTO-FIN',
-    name: 'Crypto & Regulated Trading Smartlink',
-    externalBaseUrl: 'https://offers.clickdealer.cpa/crypto',
-    fallbackUrl: 'https://offers.clickdealer.cpa/crypto',
-    status: 'active',
-    epc: 1.25,
-  },
-];
-
-const DEFAULT_SERVER_OFFERS: ServerOffer[] = [
-  {
-    id: 'off_dating_soi_01',
-    offerCode: 'OFF-101',
-    name: 'FlirtLocal - SOI Mobile Dating (US/UK/CA/AU)',
-    offerUrl: 'https://offers.clickdealer.cpa/dating/flirtlocal',
-    trackingUrlTemplate: 'https://offers.clickdealer.cpa/dating/flirtlocal',
-    payout: 2.8,
-    currency: 'USD',
-    status: 'active',
-  },
-  {
-    id: 'off_sweeps_walmart',
-    offerCode: 'OFF-102',
-    name: '$1,000 Walmart Gift Card Sweepstakes',
-    offerUrl: 'https://offers.clickdealer.cpa/sweeps/walmart',
-    trackingUrlTemplate: 'https://offers.clickdealer.cpa/sweeps/walmart',
-    payout: 3.2,
-    currency: 'USD',
-    status: 'active',
-  },
-];
-
 let memoryDb: TrackingDB = {
-  smartlinks: [...DEFAULT_SERVER_SMARTLINKS],
-  offers: [...DEFAULT_SERVER_OFFERS],
+  smartlinks: [],
+  offers: [],
   users: [],
   managers: [],
   deletedUsers: [],
   deletedManagers: [],
-  hasAdminSyncedCatalog: false,
+  hasAdminSyncedCatalog: true,
   registrationMode: 'manual_approval',
   platformSettings: undefined,
   conversations: [],
@@ -270,13 +208,13 @@ function loadDb(): TrackingDB {
         const raw = fs.readFileSync(DB_FILE, 'utf-8');
         const parsed = JSON.parse(raw) as Partial<TrackingDB>;
         const loadedSmartlinks =
-          Array.isArray(parsed.smartlinks) && parsed.smartlinks.length > 0
+          Array.isArray(parsed.smartlinks)
             ? parsed.smartlinks
-            : [...DEFAULT_SERVER_SMARTLINKS];
+            : [];
         const loadedOffers =
-          Array.isArray(parsed.offers) && parsed.offers.length > 0
+          Array.isArray(parsed.offers)
             ? parsed.offers
-            : [...DEFAULT_SERVER_OFFERS];
+            : [];
         memoryDb = {
           smartlinks: loadedSmartlinks,
           offers: loadedOffers,

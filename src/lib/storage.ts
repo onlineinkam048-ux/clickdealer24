@@ -23,7 +23,6 @@ import {
   INITIAL_PLATFORM_SETTINGS,
   INITIAL_USERS,
   INITIAL_MANAGERS,
-  INITIAL_OFFERS,
   INITIAL_CLICKS,
   INITIAL_CONVERSIONS,
   INITIAL_PAYMENT_REQUESTS,
@@ -33,7 +32,6 @@ import {
   INITIAL_AUDIT_LOGS,
   INITIAL_SAVED_PAYMENT_METHODS,
   INITIAL_INVOICES,
-  INITIAL_SMARTLINKS,
   DEFAULT_VERTICAL_CATEGORIES,
   DEFAULT_CONVERSION_TYPES,
 } from './mockData';
@@ -61,12 +59,40 @@ export const STORAGE_KEYS = {
 };
 
 const FRESH_RESET_FLAG_KEY = 'cd_fresh_reset_2026_v1';
+const PURGE_DEMO_CATALOG_FLAG_KEY = 'cd_purge_demo_catalog_2026_v2';
 
 // One-time clean platform reset: removes all demo managers/users/clicks/conversions/balances
 // while preserving Super Admin account credentials and any custom offers/smartlinks (with zeroed stats).
 export function ensureFreshPlatformReset(): void {
   if (typeof window === 'undefined' || typeof localStorage === 'undefined') return;
   try {
+    // 0. Remove demo offers and demo smartlinks cleanly so admin can start fresh
+    if (localStorage.getItem(PURGE_DEMO_CATALOG_FLAG_KEY) !== 'done') {
+      localStorage.setItem(STORAGE_KEYS.OFFERS, JSON.stringify([]));
+      localStorage.setItem(STORAGE_KEYS.SMARTLINKS, JSON.stringify([]));
+      localStorage.setItem(STORAGE_KEYS.DELETED_OFFERS, JSON.stringify([]));
+      localStorage.setItem(STORAGE_KEYS.DELETED_SMARTLINKS, JSON.stringify([]));
+
+      const rawU = localStorage.getItem(STORAGE_KEYS.USERS);
+      if (rawU) {
+        try {
+          const parsedU = JSON.parse(rawU);
+          if (Array.isArray(parsedU)) {
+            parsedU.forEach((u: any) => {
+              if (u) {
+                u.approvedOffers = [];
+                u.pendingOffers = [];
+                u.approvedSmartlinks = [];
+                u.pendingSmartlinks = [];
+              }
+            });
+            localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(parsedU));
+          }
+        } catch {}
+      }
+      localStorage.setItem(PURGE_DEMO_CATALOG_FLAG_KEY, 'done');
+    }
+
     if (localStorage.getItem(FRESH_RESET_FLAG_KEY) === 'done') return;
 
     // 1. Keep only Super Admin account with $0 balance
@@ -1831,7 +1857,7 @@ export function deleteManagerProfile(
 
 export function getAllOffers(): Offer[] {
   const deletedIds = new Set(loadFromStorage<string[]>(STORAGE_KEYS.DELETED_OFFERS, []));
-  let loaded = loadFromStorage<Offer[]>(STORAGE_KEYS.OFFERS, INITIAL_OFFERS);
+  let loaded = loadFromStorage<Offer[]>(STORAGE_KEYS.OFFERS, []);
   
   // Filter out any offers that were explicitly deleted
   let hasDeletedInLoaded = false;
@@ -1841,15 +1867,6 @@ export function getAllOffers(): Offer[] {
       return false;
     }
     return true;
-  });
-
-  const existingIds = new Set(loaded.map((o) => o.id));
-  let hasMissing = false;
-  INITIAL_OFFERS.forEach((initOff) => {
-    if (!existingIds.has(initOff.id) && !deletedIds.has(initOff.id)) {
-      loaded.push(initOff);
-      hasMissing = true;
-    }
   });
 
   // Ensure new fields (requiresApplication, conversionType, allowedDevices, restrictedTraffic, termsAndConditions) are set
@@ -1880,7 +1897,7 @@ export function getAllOffers(): Offer[] {
     }
   });
 
-  if (hasMissing || hasDeletedInLoaded || hasRequiresAppChange) {
+  if (hasDeletedInLoaded || hasRequiresAppChange) {
     saveToStorage(STORAGE_KEYS.OFFERS, loaded);
   }
   return loaded;
@@ -1932,7 +1949,7 @@ export function deleteOffer(offerId: string, adminUser: User): void {
     saveToStorage(STORAGE_KEYS.DELETED_OFFERS, deletedIds);
   }
 
-  let offers = loadFromStorage<Offer[]>(STORAGE_KEYS.OFFERS, INITIAL_OFFERS);
+  let offers = loadFromStorage<Offer[]>(STORAGE_KEYS.OFFERS, []);
   const target = offers.find((o) => o.id === offerId);
   offers = offers.filter((o) => o.id !== offerId);
   saveToStorage(STORAGE_KEYS.OFFERS, offers);
@@ -3265,7 +3282,7 @@ export function deleteAllInvoices(adminUser: User): { success: boolean; message:
 
 export function getAllSmartlinks(): Smartlink[] {
   const deletedIds = new Set(loadFromStorage<string[]>(STORAGE_KEYS.DELETED_SMARTLINKS, []));
-  const stored = loadFromStorage<Smartlink[]>(STORAGE_KEYS.SMARTLINKS, INITIAL_SMARTLINKS);
+  const stored = loadFromStorage<Smartlink[]>(STORAGE_KEYS.SMARTLINKS, []);
   let hasChanged = false;
   const filtered = stored.filter((sl) => !deletedIds.has(sl.id));
   if (filtered.length !== stored.length) hasChanged = true;
@@ -3826,14 +3843,14 @@ export async function pullServerEvents(): Promise<void> {
     }
 
     if (payload.hasAdminSyncedCatalog && authUser?.role !== 'super_admin') {
-      if (serverOffers && serverOffers.length > 0) {
+      if (serverOffers) {
         const localOffers = getAllOffers();
         if (JSON.stringify(localOffers) !== JSON.stringify(serverOffers)) {
           saveToStorage(STORAGE_KEYS.OFFERS, serverOffers);
           changed = true;
         }
       }
-      if (serverSmartlinks && serverSmartlinks.length > 0) {
+      if (serverSmartlinks) {
         const localSmartlinks = getAllSmartlinks();
         if (JSON.stringify(localSmartlinks) !== JSON.stringify(serverSmartlinks)) {
           saveToStorage(STORAGE_KEYS.SMARTLINKS, serverSmartlinks);

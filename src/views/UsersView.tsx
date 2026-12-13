@@ -401,27 +401,27 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
   };
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-300">
+    <div className="space-y-6 animate-in fade-in duration-300 text-slate-800">
       {/* Toast Notification */}
       {notification && (
         <div
           className={`p-4 rounded-xl border flex items-center justify-between shadow-lg animate-in slide-in-from-top-2 duration-200 ${
             notification.type === 'success'
-              ? 'bg-emerald-950/80 border-emerald-500/40 text-emerald-200'
-              : 'bg-rose-950/80 border-rose-500/40 text-rose-200'
+              ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+              : 'bg-rose-50 border-rose-300 text-rose-800'
           }`}
         >
           <div className="flex items-center space-x-2">
             {notification.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
             ) : (
-              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
             )}
             <span className="text-xs font-medium">{notification.message}</span>
           </div>
           <button
             onClick={() => setNotification(null)}
-            className="p-1 hover:bg-white/10 rounded-lg text-slate-300"
+            className="p-1 hover:bg-black/5 rounded-lg text-slate-600"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -429,17 +429,19 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
       )}
 
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-6 rounded-3xl shadow-sm border border-slate-100">
         <div>
-          <h2 className="text-xl font-bold text-white tracking-wide flex items-center space-x-2">
-            <Users className="w-5 h-5 text-indigo-400" />
+          <h2 className="text-xl font-extrabold text-slate-900 tracking-wide flex items-center space-x-2.5">
+            <div className="w-9 h-9 rounded-xl bg-purple-100 flex items-center justify-center text-purple-600 shadow-inner">
+              <Users className="w-5 h-5" />
+            </div>
             <span>
               {isManager
                 ? `আমার আওতাভুক্ত পাবলিশার কন্ট্রোল (${scopedUsers.length} জন)`
-                : 'ইউজার ও পাবলিশার অ্যাকাউন্ট ম্যানেজমেন্ট (Accounts Control)'}
+                : 'ইউজার ও পাবলিশার অ্যাকাউন্ট ম্যানেজমেন্ট'}
             </span>
           </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs text-slate-500 mt-1 pl-11">
             {isManager
               ? 'আপনার রেফারেল লিংক থেকে রেজিস্ট্রেশন করা ইউজারদের নিয়ন্ত্রণ করুন: পেন্ডিং, অ্যাপ্রুভ, সাসপেন্ড এবং ডিলিট করার ক্ষমতা।'
               : 'অ্যাডমিন যেকোনো ম্যানেজার বা ইউজারের অ্যাকাউন্ট এডিট এবং সম্পূর্ণভাবে ডিলেট করতে পারেন।'}
@@ -449,24 +451,24 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
         {isSuperAdmin && (
           <button
             onClick={() => setIsCreateModalOpen(true)}
-            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold flex items-center space-x-2 shadow-lg shadow-indigo-600/20 transition-all shrink-0 self-start sm:self-auto"
+            className="px-4 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:brightness-110 text-white rounded-2xl text-xs font-bold flex items-center space-x-2 shadow-lg shadow-purple-500/20 transition-all shrink-0 self-start sm:self-auto cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>নতুন অ্যাকাউন্ট যোগ করুন (Add Account)</span>
+            <span>নতুন অ্যাকাউন্ট যোগ করুন</span>
           </button>
         )}
 
         {isManager && currentManagerProfile && (
-          <div className="flex items-center space-x-2 bg-gradient-to-r from-purple-950/60 to-indigo-950/60 border border-purple-500/30 px-3.5 py-2 rounded-xl shrink-0 shadow-md">
+          <div className="flex items-center space-x-2 bg-gradient-to-r from-purple-50 to-indigo-50 border border-purple-200 px-3.5 py-2 rounded-2xl shrink-0 shadow-sm">
             <div className="text-[11px]">
-              <span className="text-purple-300 font-semibold block text-[10px]">আপনার রেফারেল কোড (Auto Assign):</span>
-              <span className="text-white font-mono text-xs font-bold">{currentManagerProfile.referralCode}</span>
+              <span className="text-purple-700 font-semibold block text-[10px]">আপনার রেফারেল কোড:</span>
+              <span className="text-slate-900 font-mono text-xs font-bold">{currentManagerProfile.referralCode}</span>
             </div>
             <button
               onClick={handleCopyManagerLink}
-              className="px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white rounded-lg text-xs font-semibold flex items-center space-x-1.5 transition-all shadow"
+              className="px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-semibold flex items-center space-x-1.5 transition-all shadow"
             >
-              {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-200" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copiedLink ? 'কপি হয়েছে' : 'লিংক কপি'}</span>
             </button>
           </div>
@@ -474,24 +476,24 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 flex flex-wrap items-center justify-between gap-3 shadow-md">
+      <div className="p-4 rounded-3xl bg-white border border-slate-100 flex flex-wrap items-center justify-between gap-3 shadow-sm">
         <div className="flex-1 min-w-[220px] relative">
-          <Search className="w-3.5 h-3.5 absolute left-3 top-3 text-slate-400" />
+          <Search className="w-4 h-4 absolute left-3.5 top-3 text-slate-400" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={isManager ? "আপনার পাবলিশারের নাম, ইমেইল, দেশ বা ট্রাফিক সোর্স খুঁজুন..." : "নাম, ইমেইল, দেশ বা ট্রাফিক সোর্স দিয়ে খুঁজুন..."}
-            className="w-full pl-9 pr-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
+            placeholder={isManager ? "আপনার পাবলিশারের নাম, ইমেইল, দেশ খুঁজুন..." : "নাম, ইমেইল, দেশ বা ট্রাফিক সোর্স দিয়ে খুঁজুন..."}
+            className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs text-slate-800 placeholder:text-slate-400 focus:border-purple-500 focus:outline-none font-medium"
           />
         </div>
 
-        <div className="flex items-center space-x-2">
+        <div className="flex items-center space-x-2.5">
           {!isManager ? (
             <select
               value={roleFilter}
               onChange={(e) => setRoleFilter(e.target.value)}
-              className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-300 focus:outline-none"
+              className="px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs text-slate-700 font-medium focus:outline-none"
             >
               <option value="all">সকল রোল (All Roles)</option>
               <option value="publisher">পাবলিশার (Publishers)</option>
@@ -500,7 +502,7 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
               <option value="support">সাপোর্ট (Support)</option>
             </select>
           ) : (
-            <span className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-purple-300 font-medium">
+            <span className="px-3.5 py-2.5 bg-purple-50 border border-purple-200 rounded-2xl text-xs text-purple-700 font-semibold">
               পাবলিশার (Publishers Only)
             </span>
           )}
@@ -508,7 +510,7 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-300 focus:outline-none"
+            className="px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs text-slate-700 font-medium focus:outline-none"
           >
             <option value="all">সকল স্ট্যাটাস (All Status)</option>
             <option value="active">অ্যাক্টিভ (Active)</option>
@@ -520,23 +522,23 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
       </div>
 
       {/* Users Table */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+      <div className="bg-white border border-slate-100 rounded-3xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-800 bg-slate-950/60 text-slate-400 uppercase text-[10px] tracking-wider">
-                <th className="py-3.5 px-4">ইউজার / একাউন্ট</th>
-                <th className="py-3.5 px-4">রোল ও স্ট্যাটাস</th>
-                <th className="py-3.5 px-4">দেশ ও ট্রাফিক সোর্স</th>
-                <th className="py-3.5 px-4">অ্যাসাইন্ড ম্যানেজার</th>
-                <th className="py-3.5 px-4">ব্যালেন্স ($ USD)</th>
-                <th className="py-3.5 px-4 text-right">অ্যাকশন (Actions)</th>
+              <tr className="border-b border-slate-100 bg-slate-50/80 text-slate-500 uppercase text-[10px] font-bold tracking-wider">
+                <th className="py-4 px-5">ইউজার / একাউন্ট</th>
+                <th className="py-4 px-5">রোল ও স্ট্যাটাস</th>
+                <th className="py-4 px-5">দেশ ও ট্রাফিক সোর্স</th>
+                <th className="py-4 px-5">অ্যাসাইন্ড ম্যানেজার</th>
+                <th className="py-4 px-5">ব্যালেন্স ($ USD)</th>
+                <th className="py-4 px-5 text-right">অ্যাকশন (Actions)</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60">
+            <tbody className="divide-y divide-slate-100 text-slate-700">
               {filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-slate-500 text-xs">
+                  <td colSpan={6} className="py-12 text-center text-slate-400 text-xs font-medium">
                     কোনো ইউজার বা অ্যাকাউন্ট পাওয়া যায়নি।
                   </td>
                 </tr>
@@ -546,64 +548,64 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
                   const isCurrentActiveAdmin = u.id === currentUser.id;
 
                   return (
-                    <tr key={u.id} className="hover:bg-slate-850/50 transition-colors">
-                      <td className="py-3 px-4">
-                        <div className="flex items-center space-x-2.5">
+                    <tr key={u.id} className="hover:bg-purple-50/30 transition-colors">
+                      <td className="py-3.5 px-5">
+                        <div className="flex items-center space-x-3">
                           <img
                             src={u.avatar}
                             alt={u.name}
-                            className="w-9 h-9 rounded-full object-cover border border-slate-700 shrink-0"
+                            className="w-10 h-10 rounded-full object-cover border border-slate-200 shrink-0 shadow-sm"
                           />
                           <div className="min-w-0">
                             <div className="flex items-center space-x-1.5">
-                              <p className="font-semibold text-slate-200 truncate">{u.name}</p>
-                              <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-indigo-500/20 text-indigo-300 font-bold border border-indigo-500/35 shrink-0">
+                              <p className="font-bold text-slate-900 truncate">{u.name}</p>
+                              <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-purple-100 text-purple-700 font-bold border border-purple-200 shrink-0">
                                 #{u.accountNumber || 100}
                               </span>
                               {isCurrentActiveAdmin && (
-                                <span className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono">
+                                <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-700 border border-emerald-200 font-mono font-bold">
                                   You
                                 </span>
                               )}
                             </div>
-                            <p className="text-[11px] text-slate-400 truncate">
+                            <p className="text-[11px] text-slate-500 truncate mt-0.5">
                               {u.email}
                               {u.role === 'publisher' ? ` • Publisher ID: #${u.accountNumber || 100}` : ` • Manager ID: #${u.accountNumber || 100}`}
                             </p>
                           </div>
                         </div>
                       </td>
-                      <td className="py-3 px-4">
+                      <td className="py-3.5 px-5">
                         <div className="flex items-center space-x-1.5 flex-wrap gap-y-1">
-                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                          <span className="text-[10px] font-bold uppercase px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200">
                             {u.role.replace('_', ' ')}
                           </span>
                           <span
-                            className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
+                            className={`text-[10px] font-bold uppercase px-2.5 py-1 rounded-lg ${
                               u.status === 'active'
-                                ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                                 : u.status === 'pending'
-                                ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
-                                : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
+                                ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                : 'bg-rose-50 text-rose-700 border border-rose-200'
                             }`}
                           >
                             {u.status}
                           </span>
                         </div>
                       </td>
-                      <td className="py-3 px-4 text-slate-300">
-                        <p className="font-medium">{u.country || 'N/A'}</p>
+                      <td className="py-3.5 px-5 text-slate-600">
+                        <p className="font-semibold text-slate-800">{u.country || 'N/A'}</p>
                         {u.address && (
                           <p className="text-[10px] text-slate-400 truncate max-w-[170px]" title={u.address}>
                             {u.address}
                           </p>
                         )}
                         {u.accountType && (
-                          <p className="text-[9px] text-cyan-300 font-medium truncate max-w-[170px]" title={u.accountType}>
+                          <p className="text-[9px] text-indigo-600 font-semibold truncate max-w-[170px]" title={u.accountType}>
                             {u.accountType}
                           </p>
                         )}
-                        <p className="text-[10px] text-slate-500 truncate max-w-[150px]">
+                        <p className="text-[10px] text-slate-500 truncate max-w-[150px] mt-0.5">
                           {u.trafficSource || 'Direct Traffic'}
                         </p>
                         {u.verticals && u.verticals.length > 0 && (
@@ -611,7 +613,7 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
                             {u.verticals.map((v) => (
                               <span
                                 key={v}
-                                className="text-[9px] px-1.5 py-0.5 rounded bg-indigo-950/70 text-indigo-300 border border-indigo-500/30"
+                                className="text-[9px] px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 font-medium"
                               >
                                 {v}
                               </span>
@@ -619,20 +621,20 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
                           </div>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-slate-300">
+                      <td className="py-3.5 px-5 text-slate-700">
                         {assignedMgr ? (
-                          <div className="flex items-center space-x-1 text-purple-300 font-medium">
-                            <Briefcase className="w-3 h-3 text-purple-400 shrink-0" />
+                          <div className="flex items-center space-x-1.5 text-purple-700 font-semibold">
+                            <Briefcase className="w-3.5 h-3.5 text-purple-500 shrink-0" />
                             <span className="truncate">{assignedMgr.name}</span>
                           </div>
                         ) : (
-                          <span className="text-slate-500 text-[11px]">Direct Network</span>
+                          <span className="text-slate-400 text-[11px] italic">Direct Network</span>
                         )}
                       </td>
-                      <td className="py-3 px-4 font-mono font-bold text-emerald-400">
+                      <td className="py-3.5 px-5 font-mono font-bold text-emerald-600 text-sm">
                         ${(u.balance?.available || 0).toFixed(2)}
                       </td>
-                      <td className="py-3 px-4 text-right">
+                      <td className="py-3.5 px-5 text-right">
                         <div className="flex items-center justify-end space-x-1.5 flex-wrap gap-y-1">
                           {(() => {
                             const canManage =
@@ -643,7 +645,7 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
 
                             if (!canManage) {
                               return (
-                                <span className="text-slate-600 text-[11px] italic">No access</span>
+                                <span className="text-slate-400 text-[11px] italic">No access</span>
                               );
                             }
 
@@ -653,7 +655,7 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
                                 {(u.status === 'pending' || u.status === 'suspended') && (
                                   <button
                                     onClick={() => handleOpenActionModal(u, 'approve')}
-                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold flex items-center space-x-1 shadow-sm transition-colors"
+                                    className="px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center space-x-1 shadow-sm transition-colors cursor-pointer"
                                     title="অনুমোদন / সক্রিয় করুন (Approve Account)"
                                   >
                                     <CheckCircle2 className="w-3 h-3" />
@@ -665,7 +667,7 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
                                 {(u.status === 'active' || u.status === 'suspended') && (
                                   <button
                                     onClick={() => handleOpenActionModal(u, 'pending')}
-                                    className="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-[11px] font-semibold flex items-center space-x-1 transition-colors"
+                                    className="px-2.5 py-1 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-800 border border-amber-300 text-[11px] font-bold flex items-center space-x-1 transition-colors cursor-pointer"
                                     title="পেন্ডিং রিভিউতে নিন (Set Pending Review)"
                                   >
                                     <Clock className="w-3 h-3" />
@@ -677,7 +679,7 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
                                 {(u.status === 'active' || u.status === 'pending') && (
                                   <button
                                     onClick={() => handleOpenActionModal(u, 'suspend')}
-                                    className="px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 text-[11px] font-semibold flex items-center space-x-1 transition-colors"
+                                    className="px-2.5 py-1 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-300 text-[11px] font-bold flex items-center space-x-1 transition-colors cursor-pointer"
                                     title="সাসপেন্ড করুন (Suspend Account)"
                                   >
                                     <AlertTriangle className="w-3 h-3" />
@@ -689,7 +691,7 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
                                 {isSuperAdmin && u.status === 'pending' && (
                                   <button
                                     onClick={() => handleOpenActionModal(u, 'reject')}
-                                    className="px-2 py-1 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 text-[11px] font-medium"
+                                    className="px-2.5 py-1 rounded-xl bg-rose-200 hover:bg-rose-300 text-rose-900 text-[11px] font-bold cursor-pointer"
                                     title="প্রত্যাখ্যান করুন (Reject)"
                                   >
                                     Reject
@@ -701,14 +703,14 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
                                   <>
                                     <button
                                       onClick={() => handleOpenActionModal(u, 'balance')}
-                                      className="p-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400"
+                                      className="p-1.5 rounded-xl bg-emerald-100 hover:bg-emerald-200 text-emerald-700 cursor-pointer"
                                       title="ব্যালেন্স সমন্বয় (Adjust Balance)"
                                     >
                                       <DollarSign className="w-3.5 h-3.5" />
                                     </button>
                                     <button
                                       onClick={() => handleOpenActionModal(u, 'assign_mgr')}
-                                      className="p-1.5 rounded-lg bg-purple-500/15 hover:bg-purple-500/25 text-purple-400"
+                                      className="p-1.5 rounded-xl bg-purple-100 hover:bg-purple-200 text-purple-700 cursor-pointer"
                                       title="ম্যানেজার বরাদ্দ (Assign Manager)"
                                     >
                                       <Briefcase className="w-3.5 h-3.5" />
@@ -719,7 +721,7 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
                                 {/* Edit Account */}
                                 <button
                                   onClick={() => handleOpenEditModal(u)}
-                                  className="p-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 border border-indigo-500/30 transition-colors"
+                                  className="p-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition-colors cursor-pointer"
                                   title="একাউন্ট এডিট করুন (Edit Account Details)"
                                 >
                                   <Edit2 className="w-3.5 h-3.5" />
@@ -729,7 +731,7 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
                                 {isCurrentActiveAdmin ? (
                                   <button
                                     disabled
-                                    className="p-1.5 rounded-lg bg-slate-800 text-slate-600 cursor-not-allowed opacity-50"
+                                    className="p-1.5 rounded-xl bg-slate-100 text-slate-400 cursor-not-allowed opacity-50"
                                     title="আপনার নিজের সক্রিয় একাউন্ট ডিলেট করা সম্ভব নয়"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
@@ -737,7 +739,7 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
                                 ) : (
                                   <button
                                     onClick={() => handleOpenDeleteModal(u)}
-                                    className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-400 border border-rose-500/30 transition-colors"
+                                    className="p-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 transition-colors cursor-pointer"
                                     title="একাউন্ট স্থায়ীভাবে ডিলেট করুন (Delete Account Permanently)"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
@@ -748,8 +750,8 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
                                 {onStartChatWithUser && u.id !== currentUser.id && (
                                   <button
                                     onClick={() => onStartChatWithUser(u.id)}
-                                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
-                                    title="মেসেজ পাঠান (Chat)"
+                                    className="p-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-600 border border-purple-200 transition-colors cursor-pointer"
+                                    title="চ্যাট শুরু করুন (Start Chat)"
                                   >
                                     <MessageSquare className="w-3.5 h-3.5" />
                                   </button>

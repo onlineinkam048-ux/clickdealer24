@@ -351,7 +351,9 @@
     "onlineinkam078@gmail.com",
     "user_pub_1796922951365",
     "clickdealer000admin@gmail.com",
-    "usr_verify_1797067744828"
+    "usr_verify_1797067744828",
+    "user_pub_1797155835797_ovmi",
+    "onlineinkam048@gmail.com"
   ],
   "deletedManagers": [],
   "hasAdminSyncedCatalog": true,
@@ -424,11 +426,38 @@
     ],
     "updatedAt": "2026-12-12T10:06:20.257Z"
   },
-  "conversations": [],
+  "conversations": [
+    {
+      "id": "conv_user_admin__user_pub_1797156478826_movx",
+      "participants": [
+        "user_pub_1797156478826_movx",
+        "user_admin"
+      ],
+      "participantMeta": {
+        "user_pub_1797156478826_movx": {
+          "name": "yyyyyy",
+          "role": "publisher",
+          "avatar": "https://images.unsplash.com/photo-1534528741802?w=200",
+          "email": "clickdeal5555eradmin@gmail.com"
+        },
+        "user_admin": {
+          "name": "MD Azizul Pramanik",
+          "role": "super_admin",
+          "avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80",
+          "email": "clickdealeradmin@gmail.com"
+        }
+      },
+      "lastMessage": "Conversation started",
+      "lastMessageTimestamp": "2026-12-13T10:15:41.206Z",
+      "unreadCount": {
+        "user_pub_1797156478826_movx": 0,
+        "user_admin": 0
+      }
+    }
+  ],
   "messages": [],
   "clicks": [],
   "conversions": [],
-  "lastDailyResetAsiaDhaka": "2026-12-12",
-  "autoDailyMidnightReset": true,
-  "otpCodes": {}
+  "lastDailyResetAsiaDhaka": "2026-12-13",
+  "autoDailyMidnightReset": true
 }

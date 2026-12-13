@@ -139,6 +139,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [accountType, setAccountType] = useState<
     'Individual / Affiliate Team Representative' | 'Company Representative'
   >('Individual / Affiliate Team Representative');
+  const [fullName, setFullName] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -323,7 +324,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       const newUser: UserType = {
         id: `user_pub_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
         accountNumber: newAccountNumber,
-        name: name.trim(),
+        name: fullName.trim() || name.trim(),
         username: name.trim(),
         email: email.trim(),
         password,
@@ -570,6 +571,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
+                <label className="text-[10px] font-semibold text-[#a9aec8]">Full Name (ফুল নাম) *</label>
+                <input
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="e.g. Md Tanvir Hossain"
+                  className="w-full mt-1 px-3 py-2 bg-[#0b0d20] border border-white/15 rounded-xl text-white placeholder:text-slate-500 focus:border-[#42ddf5] focus:outline-none font-medium"
+                />
+              </div>
+
+              <div>
                 <label className="text-[10px] font-semibold text-[#a9aec8]">Username (ইউজারনেম) *</label>
                 <input
                   type="text"
@@ -580,7 +593,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   className="w-full mt-1 px-3 py-2 bg-[#0b0d20] border border-white/15 rounded-xl text-white placeholder:text-slate-500 focus:border-[#42ddf5] focus:outline-none font-medium"
                 />
               </div>
+            </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {/* Email with OTP Verification Button */}
               <div>
                 <label className="text-[10px] font-semibold text-[#a9aec8] flex items-center justify-between">
@@ -607,6 +622,27 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       {isSendingOtp ? 'পাঠানো হচ্ছে...' : emailOtpSent ? 'কোড আবার পাঠান' : 'কোড পাঠান'}
                     </button>
                   )}
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[10px] font-semibold text-[#a9aec8]">Password *</label>
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full mt-1 pl-3 pr-8 py-2 bg-[#0b0d20] border border-white/15 rounded-xl text-white focus:border-[#42ddf5] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-2.5 top-3 text-slate-400 hover:text-white"
+                  >
+                    {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
                 </div>
               </div>
             </div>

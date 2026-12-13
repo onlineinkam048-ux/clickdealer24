@@ -182,7 +182,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               </span>
             ) : null}
             <span>
-              # CLICK<span className="text-[#9b72ff]">☄</span>DEALER
+              CLICK<span className="text-[#9b72ff]">☄</span>DEALER
             </span>
           </a>
 
@@ -450,7 +450,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                       className="w-10 h-10 rounded-xl object-cover border border-white/20"
                     />
                   )}
-                  <h2 className="text-[32px] font-bold text-white"># {brandName}</h2>
+                  <h2 className="text-[32px] font-bold text-white">{brandName}</h2>
                 </div>
                 <p className="text-[#a9aec8] leading-[2] text-[15px]">
                   {brandName} একটি CPA মার্কেটিং নেটওয়ার্ক পরিচিতি প্ল্যাটফর্ম। আমরা বিজ্ঞাপনদাতা ও প্রকাশকদের জন্য অফার, ক্যাম্পেইন, যোগ্যতা এবং প্রয়োজনীয় তথ্য সহজভাবে উপস্থাপন করতে চাই। আমাদের কাছে স্বচ্ছতা, দায়িত্বশীল প্রচারণা এবং ব্যবহারকারীর আস্থা গুরুত্বপূর্ণ।
@@ -651,7 +651,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
         <div className="w-[90%] max-w-[1180px] mx-auto">
           <div className="grid grid-cols-1 md:grid-cols-[2fr_1fr_1fr] gap-[35px]">
             <div>
-              <h3 className="mb-[15px] text-lg font-bold"># {brandName}</h3>
+              <h3 className="mb-[15px] text-lg font-bold">{brandName}</h3>
               <p className="text-[#a9aec8] leading-[2] text-[14px]">
                 আধুনিক CPA মার্কেটিং ও ডিজিটাল ক্যাম্পেইন সম্পর্কিত তথ্যের একটি প্ল্যাটফর্ম।
               </p>

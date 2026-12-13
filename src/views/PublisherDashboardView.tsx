@@ -107,67 +107,63 @@ export const PublisherDashboardView: React.FC<PublisherDashboardViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-300">
-      {/* YOUR DEDICATED AFFILIATE MANAGER — Displayed at the very top of every publisher account */}
+    <div className="space-y-6 animate-in fade-in duration-300 text-slate-800">
+      {/* YOUR DEDICATED AFFILIATE MANAGER */}
       <ManagerContactCard currentUser={currentUser} />
 
-
-
-      {/* REQUIRED PROMINENT TOP CARDS: Total Balance & Paid Balance */}
+      {/* TOP CARDS: Total Balance & Paid Balance matching screenshot */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Card 1: Total Balance */}
-        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-900/90 via-indigo-950/90 to-[#0e1628] border border-indigo-500/40 p-6 shadow-xl shadow-indigo-950/50 group">
+        <div className="relative overflow-hidden rounded-3xl bg-white border border-slate-100 p-6 shadow-sm group">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-indigo-300">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
               Total Balance (All-Time Approved)
             </span>
-            <div className="w-10 h-10 rounded-xl bg-indigo-500/20 border border-indigo-500/40 flex items-center justify-center text-indigo-300">
+            <div className="w-10 h-10 rounded-2xl bg-purple-100 border border-purple-200 flex items-center justify-center text-purple-600 shadow-inner">
               <DollarSign className="w-5 h-5" />
             </div>
           </div>
           <div className="mt-4 flex items-baseline space-x-3">
-            <span className="text-4xl sm:text-5xl font-black text-white tracking-tight font-mono">
+            <span className="text-4xl sm:text-5xl font-black text-slate-900 tracking-tight font-mono">
               ${currentUser.balance.total.toLocaleString('en-US', { minimumFractionDigits: 2 })}
             </span>
-            <span className="text-xs text-indigo-300 font-semibold uppercase">USD</span>
+            <span className="text-xs text-purple-600 font-bold uppercase">USD</span>
           </div>
-          <div className="mt-4 pt-4 border-t border-indigo-500/20 flex items-center justify-between text-xs text-indigo-200">
+          <div className="mt-4 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
             <span>Accumulated approved earnings</span>
-            <span className="flex items-center text-emerald-400 font-semibold">
+            <span className="flex items-center text-emerald-600 font-bold">
               <TrendingUp className="w-3.5 h-3.5 mr-1" />
               Active CPA
             </span>
           </div>
-          <div className="absolute -bottom-10 -right-10 w-36 h-36 bg-indigo-500/15 rounded-full blur-2xl pointer-events-none" />
         </div>
 
         {/* Card 2: Paid Balance */}
-        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900/95 via-slate-900/90 to-emerald-950/40 border border-emerald-500/30 p-6 shadow-xl shadow-slate-950/50 group">
+        <div className="relative overflow-hidden rounded-3xl bg-white border border-slate-100 p-6 shadow-sm group">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-emerald-300">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
               Paid Balance (Disbursed Payouts)
             </span>
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-300">
+            <div className="w-10 h-10 rounded-2xl bg-emerald-100 border border-emerald-200 flex items-center justify-center text-emerald-600 shadow-inner">
               <CreditCard className="w-5 h-5" />
             </div>
           </div>
           <div className="mt-4 flex items-baseline space-x-3">
-            <span className="text-4xl sm:text-5xl font-black text-emerald-300 tracking-tight font-mono">
+            <span className="text-4xl sm:text-5xl font-black text-slate-900 tracking-tight font-mono">
               ${currentUser.balance.paid.toLocaleString('en-US', { minimumFractionDigits: 2 })}
             </span>
-            <span className="text-xs text-emerald-400 font-semibold uppercase">USD</span>
+            <span className="text-xs text-emerald-600 font-bold uppercase">USD</span>
           </div>
-          <div className="mt-4 pt-4 border-t border-emerald-500/20 flex items-center justify-between text-xs text-slate-300">
+          <div className="mt-4 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
             <span>Successfully processed withdrawals</span>
             <button
               onClick={() => onNavigate('payments')}
-              className="text-xs text-emerald-400 hover:text-emerald-300 font-semibold flex items-center"
+              className="text-xs text-purple-600 hover:text-purple-700 font-bold flex items-center cursor-pointer"
             >
               <span>View History</span>
               <ArrowUpRight className="w-3.5 h-3.5 ml-0.5" />
             </button>
           </div>
-          <div className="absolute -bottom-10 -right-10 w-36 h-36 bg-emerald-500/10 rounded-full blur-2xl pointer-events-none" />
         </div>
       </div>
 
@@ -362,11 +358,15 @@ export const PublisherDashboardView: React.FC<PublisherDashboardViewProps> = ({
                   onChange={(e) => setSelectedOfferForLink(e.target.value)}
                   className="w-full mt-1 px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-slate-200"
                 >
-                  {approvedActiveOffers.map((off) => (
-                    <option key={off.id} value={off.id}>
-                      [{off.offerCode}] {off.name} — Payout: ${off.payout.toFixed(2)} ({off.category})
-                    </option>
-                  ))}
+                  {approvedActiveOffers.length === 0 ? (
+                    <option value="">কোনো অনুমোদিত অফার নেই</option>
+                  ) : (
+                    approvedActiveOffers.map((off) => (
+                      <option key={off.id} value={off.id}>
+                        [{off.offerCode}] {off.name} — Payout: ${off.payout.toFixed(2)} ({off.category})
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
               <div>
