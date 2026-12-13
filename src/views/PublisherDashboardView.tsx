@@ -34,6 +34,7 @@ import {
 } from '../lib/storage';
 import { ManagerContactCard } from '../components/ManagerContactCard';
 import { KeyMetricsGrid } from '../components/KeyMetricsGrid';
+import { PerformanceTrendChart } from '../components/PerformanceTrendChart';
 
 interface PublisherDashboardViewProps {
   currentUser: User;
@@ -246,69 +247,11 @@ export const PublisherDashboardView: React.FC<PublisherDashboardViewProps> = ({
       </div>
 
       {/* PERFORMANCE TREND (LAST 7 DAYS) */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-          <div>
-            <h4 className="text-xs font-bold text-white uppercase tracking-wider">
-              PERFORMANCE TREND (LAST 7 DAYS)
-            </h4>
-            <p className="text-[11px] text-slate-400">Clicks, Conversions &amp; Earnings Progression</p>
-          </div>
-          <button
-            onClick={() => onNavigate('reports')}
-            className="text-xs text-indigo-400 hover:text-indigo-300 font-semibold"
-          >
-            Detailed Analytics
-          </button>
-        </div>
-
-        <div className="mt-4 h-48 w-full relative">
-          {(() => {
-            const today = new Date();
-            const counts = Array.from({ length: 7 }, (_, i) => {
-              const d = new Date(today);
-              d.setDate(d.getDate() - (6 - i));
-              const ds = d.toISOString().split('T')[0];
-              const dayClks = clicks.filter((c) => c.timestamp?.startsWith(ds)).length;
-              const dayConvs = conversions.filter((c) => c.timestamp?.startsWith(ds)).length;
-              return dayClks + dayConvs * 5;
-            });
-            const maxVal = Math.max(...counts, 0);
-            const pts = counts.map((v, i) => ({
-              x: (i / 6) * 700,
-              y: maxVal === 0 ? 175 : 175 - (v / maxVal) * 140,
-            }));
-            const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
-            const areaPath = `${linePath} L700,175 L0,175 Z`;
-            return (
-              <svg className="w-full h-full overflow-visible" viewBox="0 0 700 180" preserveAspectRatio="none">
-                <defs>
-                  <linearGradient id="pubChartGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#818cf8" stopOpacity="0.4" />
-                    <stop offset="100%" stopColor="#818cf8" stopOpacity="0.0" />
-                  </linearGradient>
-                </defs>
-                <line x1="0" y1="35" x2="700" y2="35" stroke="#1e293b" strokeDasharray="3 3" />
-                <line x1="0" y1="85" x2="700" y2="85" stroke="#1e293b" strokeDasharray="3 3" />
-                <line x1="0" y1="135" x2="700" y2="135" stroke="#1e293b" strokeDasharray="3 3" />
-                <line x1="0" y1="175" x2="700" y2="175" stroke="#334155" />
-
-                <path d={areaPath} fill="url(#pubChartGrad)" />
-                <path d={linePath} fill="none" stroke="#818cf8" strokeWidth="2.5" />
-              </svg>
-            );
-          })()}
-          <div className="flex justify-between text-[10px] text-slate-500 font-mono mt-2">
-            <span>6 Days Ago</span>
-            <span>5 Days</span>
-            <span>4 Days</span>
-            <span>3 Days</span>
-            <span>2 Days</span>
-            <span>Yesterday</span>
-            <span>Today (Dhaka)</span>
-          </div>
-        </div>
-      </div>
+      <PerformanceTrendChart
+        clicks={clicks}
+        conversions={conversions}
+        onDetailedAnalytics={() => onNavigate('reports')}
+      />
 
       {/* Quick Tracking Link Generator Widget */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl">
