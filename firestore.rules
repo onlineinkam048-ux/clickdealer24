@@ -2,123 +2,884 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helper functions for authentication and RBAC
-    function isAuthenticated() {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== GLOBAL PRIMITIVES ====================
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
       return request.auth != null;
     }
 
-    function getUserData() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
     }
 
-    function isSuperAdmin() {
-      return isAuthenticated() && (
-        request.auth.token.role == 'super_admin' || 
-        getUserData().role == 'super_admin'
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBootstrappedAdminEmail() {
+      return isVerifiedUser() &&
+        request.auth.token.email in ['onlineinkam048@gmail.com', 'clickdealeradmin@gmail.com'];
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdminEmail() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
 
-    function isManager() {
-      return isAuthenticated() && (
-        request.auth.token.role == 'manager' || 
-        getUserData().role == 'manager'
+    function isBoundedString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isOptionalBoundedString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, key) {
+      return !(key in data) || (data[key] is int || data[key] is float);
+    }
+
+    function isOptionalBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
+    function isValidShortArray(data, key, maxItems) {
+      return !(key in data) || (
+        data[key] is list &&
+        data[key].size() <= maxItems &&
+        (data[key].size() == 0 || data[key][0] is string)
       );
     }
 
-    function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
+    // ==================== VALIDATION HELPERS ====================
+    function isValidAdminRole(data) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'role', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isBoundedString(data.email, 160) &&
+        data.role == 'super_admin' &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
     }
 
-    // Platform Settings & Public Config
+    function isValidPlatformSettings(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'registrationMode', 'maintenanceMode', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'brandName', 'brandTagline', 'brandLogo',
+          'registrationMode', 'adminCommissionRatePercent', 'minWithdrawalUSD',
+          'defaultCurrency', 'bdtExchangeRate', 'systemNotice',
+          'lastDailyResetAsiaDhaka', 'autoDailyMidnightReset', 'maintenanceMode',
+          'adminProfile', 'allowedPaymentMethods', 'verticalCategories',
+          'conversionTypes', 'deletedUsers', 'deletedManagers',
+          'deletedOffers', 'deletedSmartlinks', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerUid) &&
+        data.registrationMode in ['manual_approval', 'auto_approval'] &&
+        data.maintenanceMode is bool &&
+        isOptionalBoundedString(data, 'brandName', 120) &&
+        isOptionalBoundedString(data, 'brandTagline', 200) &&
+        isOptionalBoundedString(data, 'brandLogo', 250000) &&
+        isOptionalNumber(data, 'adminCommissionRatePercent') &&
+        isOptionalNumber(data, 'minWithdrawalUSD') &&
+        isOptionalBoundedString(data, 'defaultCurrency', 12) &&
+        isOptionalNumber(data, 'bdtExchangeRate') &&
+        isOptionalBoundedString(data, 'systemNotice', 1000) &&
+        isOptionalBoundedString(data, 'lastDailyResetAsiaDhaka', 32) &&
+        isOptionalBool(data, 'autoDailyMidnightReset') &&
+        (!('adminProfile' in data) || data.adminProfile is map) &&
+        isValidShortArray(data, 'allowedPaymentMethods', 20) &&
+        isValidShortArray(data, 'verticalCategories', 60) &&
+        isValidShortArray(data, 'conversionTypes', 40) &&
+        isValidShortArray(data, 'deletedUsers', 500) &&
+        isValidShortArray(data, 'deletedManagers', 500) &&
+        isValidShortArray(data, 'deletedOffers', 500) &&
+        isValidShortArray(data, 'deletedSmartlinks', 500) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['id', 'name', 'email', 'role', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'firebaseUid', 'accountNumber', 'name', 'username', 'email',
+          'password', 'role', 'status', 'avatar', 'accountType', 'country',
+          'city', 'state', 'address', 'zipCode', 'phone', 'website',
+          'trafficSource', 'verticals', 'telegram', 'whatsapp', 'bio',
+          'referralCode', 'referredByManagerId', 'assignedManagerId', 'balance',
+          'isOnline', 'statusReason', 'isSoftDeleted', 'approvedOffers',
+          'pendingOffers', 'approvedSmartlinks', 'pendingSmartlinks',
+          'joinedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isOptionalBoundedString(data, 'firebaseUid', 128) &&
+        isOptionalNumber(data, 'accountNumber') &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        isOptionalBoundedString(data, 'username', 120) &&
+        isBoundedString(data.email, 160) &&
+        isOptionalBoundedString(data, 'password', 160) &&
+        data.role in ['super_admin', 'manager', 'publisher', 'support'] &&
+        data.status in ['active', 'pending', 'suspended', 'rejected'] &&
+        isOptionalBoundedString(data, 'avatar', 250000) &&
+        isOptionalBoundedString(data, 'accountType', 120) &&
+        isOptionalBoundedString(data, 'country', 100) &&
+        isOptionalBoundedString(data, 'city', 100) &&
+        isOptionalBoundedString(data, 'state', 100) &&
+        isOptionalBoundedString(data, 'address', 300) &&
+        isOptionalBoundedString(data, 'zipCode', 32) &&
+        isOptionalBoundedString(data, 'phone', 64) &&
+        isOptionalBoundedString(data, 'website', 500) &&
+        isOptionalBoundedString(data, 'trafficSource', 300) &&
+        isOptionalBoundedString(data, 'telegram', 100) &&
+        isOptionalBoundedString(data, 'whatsapp', 64) &&
+        isOptionalBoundedString(data, 'bio', 1000) &&
+        isOptionalBoundedString(data, 'referralCode', 64) &&
+        isOptionalBoundedString(data, 'referredByManagerId', 128) &&
+        isOptionalBoundedString(data, 'assignedManagerId', 128) &&
+        isOptionalBoundedString(data, 'statusReason', 500) &&
+        isOptionalBool(data, 'isOnline') &&
+        isOptionalBool(data, 'isSoftDeleted') &&
+        isOptionalBoundedString(data, 'joinedAt', 64) &&
+        (!('balance' in data) || data.balance is map) &&
+        isValidShortArray(data, 'verticals', 40) &&
+        isValidShortArray(data, 'approvedOffers', 500) &&
+        isValidShortArray(data, 'approvedSmartlinks', 500) &&
+        (!('pendingOffers' in data) || (data.pendingOffers is list && data.pendingOffers.size() <= 200)) &&
+        (!('pendingSmartlinks' in data) || (data.pendingSmartlinks is list && data.pendingSmartlinks.size() <= 200)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidManager(data) {
+      return data.keys().hasAll(['id', 'userId', 'name', 'email', 'referralCode', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'firebaseUid', 'accountNumber', 'name', 'email',
+          'password', 'photo', 'telegram', 'whatsapp', 'phone', 'country',
+          'city', 'state', 'address', 'zipCode', 'bio', 'referralCode',
+          'referralUrl', 'assignedPublisherCount', 'status', 'totalTeamRevenue',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        isOptionalBoundedString(data, 'firebaseUid', 128) &&
+        isOptionalNumber(data, 'accountNumber') &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        isBoundedString(data.email, 160) &&
+        isOptionalBoundedString(data, 'password', 160) &&
+        isOptionalBoundedString(data, 'photo', 250000) &&
+        isOptionalBoundedString(data, 'telegram', 100) &&
+        isOptionalBoundedString(data, 'whatsapp', 64) &&
+        isOptionalBoundedString(data, 'phone', 64) &&
+        isOptionalBoundedString(data, 'country', 100) &&
+        isOptionalBoundedString(data, 'city', 100) &&
+        isOptionalBoundedString(data, 'state', 100) &&
+        isOptionalBoundedString(data, 'address', 300) &&
+        isOptionalBoundedString(data, 'zipCode', 32) &&
+        isOptionalBoundedString(data, 'bio', 1000) &&
+        data.referralCode is string && data.referralCode.size() >= 1 && data.referralCode.size() <= 64 &&
+        isOptionalBoundedString(data, 'referralUrl', 500) &&
+        isOptionalNumber(data, 'assignedPublisherCount') &&
+        isOptionalNumber(data, 'totalTeamRevenue') &&
+        data.status in ['active', 'pending', 'suspended', 'rejected'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOffer(data) {
+      return data.keys().hasAll(['id', 'offerCode', 'name', 'payout', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'offerCode', 'name', 'advertiser', 'category', 'description',
+          'countries', 'allowedDevices', 'allowedTraffic', 'restrictedTraffic',
+          'payout', 'currency', 'conversionType', 'conversionEvent', 'offerUrl',
+          'trafficSource', 'termsAndConditions', 'trackingUrlTemplate', 'previewUrl',
+          'status', 'approvalMode', 'autoPeriodDays', 'requiresApplication',
+          'hits', 'clicks', 'uniqueClicks', 'conversions', 'revenue', 'epc', 'cr',
+          'image', 'isPromoted', 'recordedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.offerCode is string && data.offerCode.size() >= 1 && data.offerCode.size() <= 64 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+        (data.payout is int || data.payout is float) &&
+        data.status in ['active', 'paused', 'archived'] &&
+        (!('approvalMode' in data) || data.approvalMode in ['instant', 'manual', 'auto_period']) &&
+        isOptionalBoundedString(data, 'advertiser', 160) &&
+        isOptionalBoundedString(data, 'category', 100) &&
+        isOptionalBoundedString(data, 'description', 2000) &&
+        isOptionalBoundedString(data, 'currency', 12) &&
+        isOptionalBoundedString(data, 'conversionType', 64) &&
+        isOptionalBoundedString(data, 'conversionEvent', 120) &&
+        isOptionalBoundedString(data, 'offerUrl', 1500) &&
+        isOptionalBoundedString(data, 'trafficSource', 300) &&
+        isOptionalBoundedString(data, 'termsAndConditions', 2000) &&
+        isOptionalBoundedString(data, 'trackingUrlTemplate', 1500) &&
+        isOptionalBoundedString(data, 'previewUrl', 1500) &&
+        isOptionalBoundedString(data, 'image', 250000) &&
+        isOptionalBoundedString(data, 'recordedAt', 64) &&
+        isOptionalNumber(data, 'autoPeriodDays') &&
+        isOptionalNumber(data, 'hits') &&
+        isOptionalNumber(data, 'clicks') &&
+        isOptionalNumber(data, 'uniqueClicks') &&
+        isOptionalNumber(data, 'conversions') &&
+        isOptionalNumber(data, 'revenue') &&
+        isOptionalNumber(data, 'epc') &&
+        isOptionalNumber(data, 'cr') &&
+        isOptionalBool(data, 'requiresApplication') &&
+        isOptionalBool(data, 'isPromoted') &&
+        isValidShortArray(data, 'countries', 100) &&
+        isValidShortArray(data, 'allowedDevices', 20) &&
+        isValidShortArray(data, 'allowedTraffic', 50) &&
+        isValidShortArray(data, 'restrictedTraffic', 50) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSmartlink(data) {
+      return data.keys().hasAll(['id', 'smartlinkCode', 'name', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'smartlinkCode', 'name', 'vertical', 'payoutModel',
+          'targetGeos', 'allowedDevices', 'allowedTraffic', 'restrictedTraffic',
+          'fallbackUrl', 'epc', 'cr', 'activeOfferCount', 'status',
+          'description', 'termsAndConditions', 'trackingUrlTemplate', 'image',
+          'totalClicks', 'totalConversions', 'totalRevenue', 'externalBaseUrl',
+          'requiresApplication', 'recordedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.smartlinkCode is string && data.smartlinkCode.size() >= 1 && data.smartlinkCode.size() <= 64 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+        data.status in ['active', 'paused', 'archived'] &&
+        isOptionalBoundedString(data, 'vertical', 100) &&
+        isOptionalBoundedString(data, 'payoutModel', 64) &&
+        isOptionalBoundedString(data, 'fallbackUrl', 1500) &&
+        isOptionalBoundedString(data, 'description', 2000) &&
+        isOptionalBoundedString(data, 'termsAndConditions', 2000) &&
+        isOptionalBoundedString(data, 'trackingUrlTemplate', 1500) &&
+        isOptionalBoundedString(data, 'externalBaseUrl', 1500) &&
+        isOptionalBoundedString(data, 'image', 250000) &&
+        isOptionalBoundedString(data, 'recordedAt', 64) &&
+        isOptionalNumber(data, 'epc') &&
+        isOptionalNumber(data, 'cr') &&
+        isOptionalNumber(data, 'activeOfferCount') &&
+        isOptionalNumber(data, 'totalClicks') &&
+        isOptionalNumber(data, 'totalConversions') &&
+        isOptionalNumber(data, 'totalRevenue') &&
+        isOptionalBool(data, 'requiresApplication') &&
+        isValidShortArray(data, 'targetGeos', 100) &&
+        isValidShortArray(data, 'allowedDevices', 20) &&
+        isValidShortArray(data, 'allowedTraffic', 50) &&
+        isValidShortArray(data, 'restrictedTraffic', 50) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidClick(data) {
+      return data.keys().hasAll(['id', 'clickId', 'offerId', 'publisherId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'clickId', 'offerId', 'offerName', 'publisherId', 'publisherName',
+          'publisherUid', 'managerId', 'ip', 'country', 'device', 'trafficSource',
+          'sub1', 'sub2', 'isUnique', 'converted', 'recordedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isBoundedString(data.clickId, 128) &&
+        isBoundedString(data.offerId, 128) &&
+        isBoundedString(data.publisherId, 128) &&
+        isOptionalBoundedString(data, 'offerName', 200) &&
+        isOptionalBoundedString(data, 'publisherName', 160) &&
+        isOptionalBoundedString(data, 'publisherUid', 128) &&
+        isOptionalBoundedString(data, 'managerId', 128) &&
+        isOptionalBoundedString(data, 'ip', 64) &&
+        isOptionalBoundedString(data, 'country', 64) &&
+        isOptionalBoundedString(data, 'device', 64) &&
+        isOptionalBoundedString(data, 'trafficSource', 200) &&
+        isOptionalBoundedString(data, 'sub1', 200) &&
+        isOptionalBoundedString(data, 'sub2', 200) &&
+        isOptionalBoundedString(data, 'recordedAt', 64) &&
+        isOptionalBool(data, 'isUnique') &&
+        isOptionalBool(data, 'converted') &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidConversion(data) {
+      return data.keys().hasAll(['id', 'offerId', 'publisherId', 'payout', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'clickId', 'offerId', 'offerName', 'publisherId', 'publisherName',
+          'publisherUid', 'managerId', 'payout', 'currency', 'status', 'txid',
+          'country', 'ip', 'device', 'trafficSource', 'sub1', 'approvedAt',
+          'reviewReason', 'isAutoApproved', 'recordedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isBoundedString(data.offerId, 128) &&
+        isBoundedString(data.publisherId, 128) &&
+        (data.payout is int || data.payout is float) &&
+        data.status in ['pending', 'approved', 'rejected', 'reversed'] &&
+        isOptionalBoundedString(data, 'clickId', 128) &&
+        isOptionalBoundedString(data, 'offerName', 200) &&
+        isOptionalBoundedString(data, 'publisherName', 160) &&
+        isOptionalBoundedString(data, 'publisherUid', 128) &&
+        isOptionalBoundedString(data, 'managerId', 128) &&
+        isOptionalBoundedString(data, 'currency', 12) &&
+        isOptionalBoundedString(data, 'txid', 128) &&
+        isOptionalBoundedString(data, 'country', 64) &&
+        isOptionalBoundedString(data, 'ip', 64) &&
+        isOptionalBoundedString(data, 'device', 64) &&
+        isOptionalBoundedString(data, 'trafficSource', 200) &&
+        isOptionalBoundedString(data, 'sub1', 200) &&
+        isOptionalBoundedString(data, 'approvedAt', 64) &&
+        isOptionalBoundedString(data, 'reviewReason', 500) &&
+        isOptionalBool(data, 'isAutoApproved') &&
+        isOptionalBoundedString(data, 'recordedAt', 64) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll(['id', 'publisherId', 'amount', 'paymentMethod', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'publisherId', 'publisherUid', 'publisherName', 'userRole',
+          'amount', 'currency', 'paymentMethod', 'accountDetails', 'bankDetails',
+          'bdtAmount', 'bdtExchangeRate', 'status', 'requestedAt', 'processedAt',
+          'trxId', 'rejectionReason', 'fee', 'adminCommissionRate', 'netAmount',
+          'adminNote', 'disbursedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isBoundedString(data.publisherId, 128) &&
+        (data.amount is int || data.amount is float) &&
+        isBoundedString(data.paymentMethod, 64) &&
+        data.status in ['pending', 'approved', 'paid', 'rejected'] &&
+        isOptionalBoundedString(data, 'publisherUid', 128) &&
+        isOptionalBoundedString(data, 'publisherName', 160) &&
+        isOptionalBoundedString(data, 'userRole', 32) &&
+        isOptionalBoundedString(data, 'currency', 12) &&
+        isOptionalBoundedString(data, 'accountDetails', 500) &&
+        (!('bankDetails' in data) || data.bankDetails is map) &&
+        isOptionalNumber(data, 'bdtAmount') &&
+        isOptionalNumber(data, 'bdtExchangeRate') &&
+        isOptionalBoundedString(data, 'requestedAt', 64) &&
+        isOptionalBoundedString(data, 'processedAt', 64) &&
+        isOptionalBoundedString(data, 'trxId', 128) &&
+        isOptionalBoundedString(data, 'rejectionReason', 500) &&
+        isOptionalNumber(data, 'fee') &&
+        isOptionalNumber(data, 'adminCommissionRate') &&
+        isOptionalNumber(data, 'netAmount') &&
+        isOptionalBoundedString(data, 'adminNote', 500) &&
+        isOptionalBoundedString(data, 'disbursedBy', 160) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSavedMethod(data) {
+      return data.keys().hasAll(['id', 'userId', 'method', 'accountTitle', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'publisherUid', 'userName', 'userRole', 'method',
+          'accountTitle', 'accountDetails', 'mobileAccountType', 'mobileNumber',
+          'bankDetails', 'cryptoAddress', 'wireDetails', 'isDefault', 'status',
+          'adminNote', 'rejectionReason', 'recordedAt', 'reviewedAt', 'reviewedBy',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isBoundedString(data.userId, 128) &&
+        isBoundedString(data.method, 64) &&
+        isBoundedString(data.accountTitle, 160) &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        isOptionalBoundedString(data, 'publisherUid', 128) &&
+        isOptionalBoundedString(data, 'userName', 160) &&
+        isOptionalBoundedString(data, 'userRole', 32) &&
+        isOptionalBoundedString(data, 'accountDetails', 500) &&
+        isOptionalBoundedString(data, 'mobileAccountType', 32) &&
+        isOptionalBoundedString(data, 'mobileNumber', 64) &&
+        (!('bankDetails' in data) || data.bankDetails is map) &&
+        isOptionalBoundedString(data, 'cryptoAddress', 200) &&
+        isOptionalBoundedString(data, 'wireDetails', 500) &&
+        isOptionalBool(data, 'isDefault') &&
+        isOptionalBoundedString(data, 'adminNote', 500) &&
+        isOptionalBoundedString(data, 'rejectionReason', 500) &&
+        isOptionalBoundedString(data, 'recordedAt', 64) &&
+        isOptionalBoundedString(data, 'reviewedAt', 64) &&
+        isOptionalBoundedString(data, 'reviewedBy', 160) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLedger(data) {
+      return data.keys().hasAll(['id', 'publisherId', 'type', 'amount', 'balanceAfter', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'publisherId', 'publisherUid', 'publisherName', 'type',
+          'amount', 'balanceAfter', 'referenceId', 'description', 'adminReason',
+          'performedBy', 'recordedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isBoundedString(data.publisherId, 128) &&
+        data.type in [
+          'credit_conversion', 'reserve_withdrawal', 'debit_withdrawal',
+          'refund_rejected_withdrawal', 'balance_adjustment'
+        ] &&
+        (data.amount is int || data.amount is float) &&
+        (data.balanceAfter is int || data.balanceAfter is float) &&
+        isOptionalBoundedString(data, 'publisherUid', 128) &&
+        isOptionalBoundedString(data, 'publisherName', 160) &&
+        isOptionalBoundedString(data, 'referenceId', 128) &&
+        isOptionalBoundedString(data, 'description', 500) &&
+        isOptionalBoundedString(data, 'adminReason', 500) &&
+        isOptionalBoundedString(data, 'performedBy', 160) &&
+        isOptionalBoundedString(data, 'recordedAt', 64) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInvoice(data) {
+      return data.keys().hasAll(['id', 'userId', 'amount', 'currency', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'publisherUid', 'userName', 'amount', 'currency',
+          'periodStart', 'periodEnd', 'status', 'recordedAt', 'approvedAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isBoundedString(data.userId, 128) &&
+        (data.amount is int || data.amount is float) &&
+        isBoundedString(data.currency, 12) &&
+        data.status in ['pending', 'approved', 'paid'] &&
+        isOptionalBoundedString(data, 'publisherUid', 128) &&
+        isOptionalBoundedString(data, 'userName', 160) &&
+        isOptionalBoundedString(data, 'periodStart', 32) &&
+        isOptionalBoundedString(data, 'periodEnd', 32) &&
+        isOptionalBoundedString(data, 'recordedAt', 64) &&
+        isOptionalBoundedString(data, 'approvedAt', 64) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'adminId', 'action', 'targetType', 'targetId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'adminId', 'adminName', 'adminEmail', 'action',
+          'targetType', 'targetId', 'targetName', 'reason', 'details',
+          'recordedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isBoundedString(data.adminId, 128) &&
+        isBoundedString(data.action, 120) &&
+        data.targetType in ['user', 'offer', 'conversion', 'payment', 'system'] &&
+        isBoundedString(data.targetId, 128) &&
+        isOptionalBoundedString(data, 'adminName', 160) &&
+        isOptionalBoundedString(data, 'adminEmail', 160) &&
+        isOptionalBoundedString(data, 'targetName', 160) &&
+        isOptionalBoundedString(data, 'reason', 500) &&
+        isOptionalBoundedString(data, 'details', 1000) &&
+        isOptionalBoundedString(data, 'recordedAt', 64) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidConversation(data) {
+      return data.keys().hasAll(['id', 'participants', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'participants', 'participantMeta', 'lastMessage',
+          'lastMessageTimestamp', 'unreadCount', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.participants is list &&
+        data.participants.size() >= 1 &&
+        data.participants.size() <= 5 &&
+        data.participants[0] is string &&
+        (!('participantMeta' in data) || data.participantMeta is map) &&
+        isOptionalBoundedString(data, 'lastMessage', 1000) &&
+        isOptionalBoundedString(data, 'lastMessageTimestamp', 64) &&
+        (!('unreadCount' in data) || data.unreadCount is map) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['id', 'conversationId', 'senderId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'conversationId', 'senderId', 'senderUid', 'senderName',
+          'senderRole', 'recipientId', 'text', 'attachmentUrl', 'attachmentName',
+          'recordedAt', 'isRead', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.conversationId) &&
+        isBoundedString(data.senderId, 128) &&
+        isOptionalBoundedString(data, 'senderUid', 128) &&
+        isOptionalBoundedString(data, 'senderName', 160) &&
+        isOptionalBoundedString(data, 'senderRole', 32) &&
+        isOptionalBoundedString(data, 'recipientId', 128) &&
+        isOptionalBoundedString(data, 'text', 2000) &&
+        isOptionalBoundedString(data, 'attachmentUrl', 50000) &&
+        isOptionalBoundedString(data, 'attachmentName', 200) &&
+        isOptionalBoundedString(data, 'recordedAt', 64) &&
+        isOptionalBool(data, 'isRead') &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ==================== COLLECTION RULES ====================
+
+    // Connection health check path (only requires sign-in, never public write)
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // Bootstrapped Admins Registry
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isVerifiedUser() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isBootstrappedAdminEmail() &&
+        request.auth.uid == uid &&
+        isValidAdminRole(incoming()) &&
+        incoming().uid == uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(uid) && isAdmin() &&
+        isValidAdminRole(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+      allow delete: if isValidId(uid) && isBootstrappedAdminEmail() && uid != request.auth.uid;
+    }
+
+    // Platform Settings
     match /platformSettings/{docId} {
-      allow read: if true;
-      allow write: if isSuperAdmin();
+      allow get: if isValidId(docId) && isVerifiedUser() && (isAdmin() || existing().ownerUid == request.auth.uid);
+      allow list: if isAdmin() || (isVerifiedUser() && existing().ownerUid == request.auth.uid);
+      allow create: if isValidId(docId) && isAdmin() &&
+        isValidPlatformSettings(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(docId) && isAdmin() &&
+        isValidPlatformSettings(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'brandName', 'brandTagline', 'brandLogo', 'registrationMode',
+          'adminCommissionRatePercent', 'minWithdrawalUSD', 'defaultCurrency',
+          'bdtExchangeRate', 'systemNotice', 'lastDailyResetAsiaDhaka',
+          'autoDailyMidnightReset', 'maintenanceMode', 'adminProfile',
+          'allowedPaymentMethods', 'verticalCategories', 'conversionTypes',
+          'deletedUsers', 'deletedManagers', 'deletedOffers', 'deletedSmartlinks',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(docId) && isAdmin();
     }
 
-    // User Accounts
+    // Network Users (Strict PII Isolation: Admin or Owner only)
     match /users/{userId} {
-      // Anyone can register as pending publisher
-      allow create: if isAuthenticated() && request.auth.uid == userId && request.resource.data.role == 'publisher';
-      // User can read their own profile; Super Admin & assigned Manager can read
-      allow read: if isSuperAdmin() || isOwner(userId) || (isManager() && resource.data.assignedManagerId == request.auth.uid);
-      // Users can update their basic contact info (telegram, whatsapp, website)
-      // Users CANNOT directly modify balance or role!
-      allow update: if isSuperAdmin() || (
-        isOwner(userId) && 
-        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'balance', 'status', 'assignedManagerId'])
+      allow get: if isValidId(userId) && (
+        isAdmin() || (isVerifiedUser() && (userId == request.auth.uid || existing().firebaseUid == request.auth.uid))
       );
-      allow delete: if isSuperAdmin();
+      allow list: if isAdmin() || (isVerifiedUser() && existing().firebaseUid == request.auth.uid);
+      allow create: if isValidId(userId) && isAdmin() &&
+        isValidUser(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isAdmin() &&
+        isValidUser(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'firebaseUid', 'accountNumber', 'name', 'username', 'email',
+          'password', 'role', 'status', 'avatar', 'accountType', 'country',
+          'city', 'state', 'address', 'zipCode', 'phone', 'website',
+          'trafficSource', 'verticals', 'telegram', 'whatsapp', 'bio',
+          'referralCode', 'referredByManagerId', 'assignedManagerId', 'balance',
+          'isOnline', 'statusReason', 'isSoftDeleted', 'approvedOffers',
+          'pendingOffers', 'approvedSmartlinks', 'pendingSmartlinks',
+          'joinedAt', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isAdmin();
     }
 
-    // Managers Profiles
+    // Affiliate Managers (Strict PII Isolation: Admin or Owning Manager only)
     match /managers/{managerId} {
-      allow read: if true;
-      allow write: if isSuperAdmin();
+      allow get: if isValidId(managerId) && (
+        isAdmin() || (isVerifiedUser() && existing().firebaseUid == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isVerifiedUser() && existing().firebaseUid == request.auth.uid);
+      allow create: if isValidId(managerId) && isAdmin() &&
+        isValidManager(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(managerId) && isAdmin() &&
+        isValidManager(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'firebaseUid', 'accountNumber', 'name', 'email', 'password',
+          'photo', 'telegram', 'whatsapp', 'phone', 'country', 'city',
+          'state', 'address', 'zipCode', 'bio', 'referralCode', 'referralUrl',
+          'assignedPublisherCount', 'status', 'totalTeamRevenue', 'updatedAt'
+        ]);
+      allow delete: if isValidId(managerId) && isAdmin();
     }
 
-    // Offers Collection
+    // CPA Offers Catalog
     match /offers/{offerId} {
-      // All authenticated active users can read active offers
-      allow read: if isAuthenticated() && (resource.data.status == 'active' || isSuperAdmin() || isManager());
-      // Only Super Admin can create, modify, or delete offers
-      allow write: if isSuperAdmin();
+      allow get: if isValidId(offerId) && (
+        isAdmin() || (isVerifiedUser() && existing().status == 'active')
+      );
+      allow list: if isAdmin() || (isVerifiedUser() && existing().status == 'active');
+      allow create: if isValidId(offerId) && isAdmin() &&
+        isValidOffer(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(offerId) && isAdmin() &&
+        isValidOffer(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'offerCode', 'name', 'advertiser', 'category', 'description',
+          'countries', 'allowedDevices', 'allowedTraffic', 'restrictedTraffic',
+          'payout', 'currency', 'conversionType', 'conversionEvent', 'offerUrl',
+          'trafficSource', 'termsAndConditions', 'trackingUrlTemplate', 'previewUrl',
+          'status', 'approvalMode', 'autoPeriodDays', 'requiresApplication',
+          'hits', 'clicks', 'uniqueClicks', 'conversions', 'revenue', 'epc', 'cr',
+          'image', 'isPromoted', 'recordedAt', 'updatedAt'
+        ]);
+      allow delete: if isValidId(offerId) && isAdmin();
     }
 
-    // Tracking Clicks (Immutable event logs)
-    match /trackingClicks/{clickId} {
-      allow read: if isSuperAdmin() || (isOwner(resource.data.publisherId)) || (isManager() && resource.data.managerId == request.auth.uid);
-      // Clicks are logged server-side via Cloud Functions or authenticated postback
-      allow create: if true;
-      allow update, delete: if isSuperAdmin();
+    // Smartlinks Catalog
+    match /smartlinks/{smartlinkId} {
+      allow get: if isValidId(smartlinkId) && (
+        isAdmin() || (isVerifiedUser() && existing().status == 'active')
+      );
+      allow list: if isAdmin() || (isVerifiedUser() && existing().status == 'active');
+      allow create: if isValidId(smartlinkId) && isAdmin() &&
+        isValidSmartlink(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(smartlinkId) && isAdmin() &&
+        isValidSmartlink(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'smartlinkCode', 'name', 'vertical', 'payoutModel',
+          'targetGeos', 'allowedDevices', 'allowedTraffic', 'restrictedTraffic',
+          'fallbackUrl', 'epc', 'cr', 'activeOfferCount', 'status',
+          'description', 'termsAndConditions', 'trackingUrlTemplate', 'image',
+          'totalClicks', 'totalConversions', 'totalRevenue', 'externalBaseUrl',
+          'requiresApplication', 'recordedAt', 'updatedAt'
+        ]);
+      allow delete: if isValidId(smartlinkId) && isAdmin();
+    }
+
+    // Clicks
+    match /clicks/{clickId} {
+      allow get: if isValidId(clickId) && (
+        isAdmin() || (isVerifiedUser() && existing().publisherUid == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isVerifiedUser() && existing().publisherUid == request.auth.uid);
+      allow create: if isValidId(clickId) && isAdmin() &&
+        isValidClick(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(clickId) && isAdmin() &&
+        isValidClick(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'offerName', 'publisherName', 'managerId', 'converted', 'updatedAt'
+        ]);
+      allow delete: if isValidId(clickId) && isAdmin();
     }
 
     // Conversions
     match /conversions/{conversionId} {
-      allow read: if isSuperAdmin() || (isOwner(resource.data.publisherId)) || (isManager() && resource.data.managerId == request.auth.uid);
-      // Conversion postbacks must be processed via Cloud Function with admin token/service account
-      allow create, update, delete: if isSuperAdmin();
-    }
-
-    // Payment Requests
-    match /paymentRequests/{paymentId} {
-      allow read: if isSuperAdmin() || isOwner(resource.data.publisherId);
-      // Publisher can create a payment request if amount is reserved
-      allow create: if isAuthenticated() && request.resource.data.publisherId == request.auth.uid;
-      // Only admin can approve or mark paid
-      allow update, delete: if isSuperAdmin();
-    }
-
-    // Financial Ledger (Immutable append-only)
-    match /financialLedger/{ledgerId} {
-      allow read: if isSuperAdmin() || isOwner(resource.data.publisherId);
-      allow write: if isSuperAdmin();
-    }
-
-    // Live Chat Conversations & Messages
-    match /conversations/{conversationId} {
-      allow read, write: if isAuthenticated() && (
-        isSuperAdmin() || resource.data.participants.hasAny([request.auth.uid])
+      allow get: if isValidId(conversionId) && (
+        isAdmin() || (isVerifiedUser() && existing().publisherUid == request.auth.uid)
       );
+      allow list: if isAdmin() || (isVerifiedUser() && existing().publisherUid == request.auth.uid);
+      allow create: if isValidId(conversionId) && isAdmin() &&
+        isValidConversion(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(conversionId) && isAdmin() &&
+        isValidConversion(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'clickId', 'offerName', 'publisherName', 'managerId', 'status',
+          'approvedAt', 'reviewReason', 'payout', 'txid', 'isAutoApproved', 'updatedAt'
+        ]);
+      allow delete: if isValidId(conversionId) && isAdmin();
     }
 
-    match /conversations/{conversationId}/messages/{messageId} {
-      allow read: if isAuthenticated() && (
-        isSuperAdmin() || get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants.hasAny([request.auth.uid])
+    // Payment Requests (Terminal state locking on paid/rejected for non-admins + Admin override)
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && (
+        isAdmin() || (isVerifiedUser() && existing().publisherUid == request.auth.uid)
       );
-      allow create: if isAuthenticated() && request.resource.data.senderId == request.auth.uid;
-      allow update, delete: if isSuperAdmin();
+      allow list: if isAdmin() || (isVerifiedUser() && existing().publisherUid == request.auth.uid);
+      allow create: if isValidId(paymentId) && isAdmin() &&
+        isValidPayment(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(paymentId) && isAdmin() &&
+        isValidPayment(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().publisherId == existing().publisherId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'publisherName', 'userRole', 'accountDetails', 'bankDetails',
+          'bdtAmount', 'bdtExchangeRate', 'status', 'processedAt', 'trxId',
+          'rejectionReason', 'fee', 'adminCommissionRate', 'netAmount',
+          'adminNote', 'disbursedBy', 'updatedAt'
+        ]);
+      allow delete: if isValidId(paymentId) && isAdmin();
     }
 
-    // Audit Logs (Writeable only by Super Admin or backend service account)
+    // Saved Payment Methods
+    match /savedMethods/{methodId} {
+      allow get: if isValidId(methodId) && (
+        isAdmin() || (isVerifiedUser() && existing().publisherUid == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isVerifiedUser() && existing().publisherUid == request.auth.uid);
+      allow create: if isValidId(methodId) && isAdmin() &&
+        isValidSavedMethod(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(methodId) && isAdmin() &&
+        isValidSavedMethod(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'userName', 'userRole', 'method', 'accountTitle', 'accountDetails',
+          'mobileAccountType', 'mobileNumber', 'bankDetails', 'cryptoAddress',
+          'wireDetails', 'status', 'isDefault', 'adminNote', 'rejectionReason',
+          'reviewedAt', 'reviewedBy', 'updatedAt'
+        ]);
+      allow delete: if isValidId(methodId) && isAdmin();
+    }
+
+    // Financial Ledger
+    match /ledger/{ledgerId} {
+      allow get: if isValidId(ledgerId) && (
+        isAdmin() || (isVerifiedUser() && existing().publisherUid == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isVerifiedUser() && existing().publisherUid == request.auth.uid);
+      allow create: if isValidId(ledgerId) && isAdmin() &&
+        isValidLedger(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(ledgerId) && isAdmin() &&
+        isValidLedger(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().publisherId == existing().publisherId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['description', 'adminReason', 'updatedAt']);
+      allow delete: if isValidId(ledgerId) && isAdmin();
+    }
+
+    // Invoices
+    match /invoices/{invoiceId} {
+      allow get: if isValidId(invoiceId) && (
+        isAdmin() || (isVerifiedUser() && existing().publisherUid == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isVerifiedUser() && existing().publisherUid == request.auth.uid);
+      allow create: if isValidId(invoiceId) && isAdmin() &&
+        isValidInvoice(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(invoiceId) && isAdmin() &&
+        isValidInvoice(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedAt', 'updatedAt']);
+      allow delete: if isValidId(invoiceId) && isAdmin();
+    }
+
+    // Audit Logs
     match /auditLogs/{logId} {
-      allow read: if isSuperAdmin();
-      allow write: if isSuperAdmin();
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin() &&
+        isValidAuditLog(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(logId) && isAdmin() &&
+        isValidAuditLog(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['reason', 'details', 'updatedAt']);
+      allow delete: if isValidId(logId) && isAdmin();
     }
 
-    // Daily Statistics
-    match /dailyStatistics/{dateDoc} {
-      allow read: if isAuthenticated();
-      allow write: if isSuperAdmin();
+    // Conversations & Messages
+    match /conversations/{conversationId} {
+      allow get: if isValidId(conversationId) && (
+        isAdmin() || (isVerifiedUser() && request.auth.uid in existing().participants)
+      );
+      allow list: if isAdmin() || (isVerifiedUser() && request.auth.uid in existing().participants);
+      allow create: if isValidId(conversationId) && isAdmin() &&
+        isValidConversation(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(conversationId) && isAdmin() &&
+        isValidConversation(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'participants', 'participantMeta', 'lastMessage', 'lastMessageTimestamp', 'unreadCount', 'updatedAt'
+        ]);
+      allow delete: if isValidId(conversationId) && isAdmin();
+
+      match /messages/{messageId} {
+        allow get: if isValidId(messageId) && (
+          isAdmin() || (
+            isVerifiedUser() &&
+            request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants
+          )
+        );
+        allow list: if isAdmin() || (
+          isVerifiedUser() &&
+          request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants
+        );
+        allow create: if isValidId(messageId) && isAdmin() &&
+          exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
+          isValidChatMessage(incoming()) &&
+          incoming().conversationId == conversationId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(messageId) && isAdmin() &&
+          isValidChatMessage(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().conversationId == existing().conversationId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'updatedAt']);
+        allow delete: if isValidId(messageId) && isAdmin();
+      }
     }
   }
 }

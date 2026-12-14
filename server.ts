@@ -14,6 +14,9 @@ interface ServerSmartlink {
   fallbackUrl?: string;
   status?: string;
   epc?: number;
+  createdAt?: string;
+  updatedAt?: string;
+  [key: string]: any;
 }
 
 interface ServerOffer {
@@ -26,6 +29,9 @@ interface ServerOffer {
   currency?: string;
   approvalMode?: string;
   status?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  [key: string]: any;
 }
 
 interface ServerUser {
@@ -141,6 +147,8 @@ interface TrackingDB {
   managers: ServerManagerProfile[];
   deletedUsers: string[];
   deletedManagers: string[];
+  deletedOffers?: string[];
+  deletedSmartlinks?: string[];
   hasAdminSyncedCatalog?: boolean;
   registrationMode?: 'manual_approval' | 'auto_approval';
   platformSettings?: Record<string, any>;
@@ -171,7 +179,9 @@ let memoryDb: TrackingDB = {
   managers: [],
   deletedUsers: [],
   deletedManagers: [],
-  hasAdminSyncedCatalog: true,
+  deletedOffers: [],
+  deletedSmartlinks: [],
+  hasAdminSyncedCatalog: false,
   registrationMode: 'manual_approval',
   platformSettings: undefined,
   conversations: [],
@@ -200,6 +210,123 @@ function checkServerDailyReset(db: TrackingDB): boolean {
 
 let dbLoadedFromFile = false;
 
+const DEFAULT_SUPER_ADMIN: ServerUser = {
+  id: 'user_admin',
+  accountNumber: 100,
+  name: 'MD Azizul Pramanik',
+  email: 'clickdealeradmin@gmail.com',
+  password: 'Clickdealeradmin@#7080',
+  role: 'super_admin',
+  status: 'active',
+  avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
+  phone: '+880 1711-987654',
+  address: 'Gulshan 2, Road 45, Tower 9',
+  city: 'Dhaka',
+  state: 'Dhaka Division',
+  country: 'Bangladesh',
+  zipCode: '1212',
+  bio: 'Chief Executive & Official Network Administrator',
+  telegram: '@clickdealer_chief',
+  whatsapp: '+880 1711-987654',
+  referralCode: 'ADMIN100',
+  balance: { total: 0, paid: 0, available: 0, pending: 0 },
+  isOnline: true,
+  createdAt: '2025-01-01T00:00:00Z',
+};
+
+function dedupeServerUsers(list: ServerUser[], deletedSetLower: Set<string>): ServerUser[] {
+  const byEmail = new Map<string, ServerUser>();
+  const byId = new Map<string, ServerUser>();
+
+  list.forEach((raw) => {
+    if (!raw?.id) return;
+    const isAdmin = raw.id === 'user_admin' || raw.role === 'super_admin';
+    const idLower = String(raw.id).toLowerCase();
+    const emailKey = String(raw.email || '').trim().toLowerCase();
+
+    if (!isAdmin && (deletedSetLower.has(idLower) || (emailKey && deletedSetLower.has(emailKey)))) {
+      return;
+    }
+
+    const normalized: ServerUser = isAdmin
+      ? {
+          ...DEFAULT_SUPER_ADMIN,
+          ...raw,
+          id: 'user_admin',
+          role: 'super_admin',
+          email: 'clickdealeradmin@gmail.com',
+          password: raw.password || DEFAULT_SUPER_ADMIN.password,
+        }
+      : raw;
+
+    const existing = byId.get(normalized.id) || (emailKey && byEmail.get(emailKey));
+    if (!existing) {
+      byId.set(normalized.id, normalized);
+      if (emailKey) byEmail.set(emailKey, normalized);
+    } else {
+      const existingTs = existing.updatedAt ? Date.parse(existing.updatedAt) : 0;
+      const incomingTs = normalized.updatedAt ? Date.parse(normalized.updatedAt) : 0;
+      if (incomingTs >= existingTs) {
+        const prevEmailKey = String(existing.email || '').trim().toLowerCase();
+        if (prevEmailKey && prevEmailKey !== emailKey) {
+          byEmail.delete(prevEmailKey);
+        }
+        const merged = { ...existing, ...normalized, id: existing.id };
+        byId.set(merged.id, merged);
+        if (emailKey) byEmail.set(emailKey, merged);
+      }
+    }
+  });
+
+  if (!byId.has('user_admin')) {
+    byId.set('user_admin', { ...DEFAULT_SUPER_ADMIN });
+  }
+
+  return Array.from(byId.values());
+}
+
+function dedupeServerManagers(
+  list: ServerManagerProfile[],
+  deletedMgrSetLower: Set<string>
+): ServerManagerProfile[] {
+  const byKey = new Map<string, ServerManagerProfile>();
+  const byEmail = new Map<string, ServerManagerProfile>();
+
+  list.forEach((m) => {
+    if (!m?.id) return;
+    const idLower = String(m.id).toLowerCase();
+    const userIdLower = String(m.userId || '').toLowerCase();
+    const emailKey = String(m.email || '').trim().toLowerCase();
+    if (
+      deletedMgrSetLower.has(idLower) ||
+      (userIdLower && deletedMgrSetLower.has(userIdLower)) ||
+      (emailKey && deletedMgrSetLower.has(emailKey))
+    ) {
+      return;
+    }
+    const key = m.userId || m.id;
+    const existing = byKey.get(key) || (emailKey && byEmail.get(emailKey));
+    if (!existing) {
+      byKey.set(key, m);
+      if (emailKey) byEmail.set(emailKey, m);
+    } else {
+      const existingTs = existing.updatedAt ? Date.parse(existing.updatedAt) : 0;
+      const incomingTs = m.updatedAt ? Date.parse(m.updatedAt) : 0;
+      if (incomingTs >= existingTs) {
+        const prevEmailKey = String(existing.email || '').trim().toLowerCase();
+        if (prevEmailKey && prevEmailKey !== emailKey) {
+          byEmail.delete(prevEmailKey);
+        }
+        const merged = { ...existing, ...m };
+        byKey.set(merged.userId || merged.id, merged);
+        if (emailKey) byEmail.set(emailKey, merged);
+      }
+    }
+  });
+
+  return Array.from(byKey.values());
+}
+
 function loadDb(): TrackingDB {
   if (!dbLoadedFromFile) {
     dbLoadedFromFile = true;
@@ -215,14 +342,35 @@ function loadDb(): TrackingDB {
           Array.isArray(parsed.offers)
             ? parsed.offers
             : [];
+        const loadedDeletedOffers = Array.isArray(parsed.deletedOffers) ? parsed.deletedOffers : [];
+        const loadedDeletedSmartlinks = Array.isArray(parsed.deletedSmartlinks) ? parsed.deletedSmartlinks : [];
+        const loadedDeletedUsers = Array.isArray(parsed.deletedUsers)
+          ? Array.from(new Set(parsed.deletedUsers.map((x) => String(x).toLowerCase())))
+          : [];
+        const loadedDeletedManagers = Array.isArray(parsed.deletedManagers)
+          ? Array.from(new Set(parsed.deletedManagers.map((x) => String(x).toLowerCase())))
+          : [];
+        const hasCatalogEntries =
+          loadedSmartlinks.length > 0 ||
+          loadedOffers.length > 0 ||
+          loadedDeletedOffers.length > 0 ||
+          loadedDeletedSmartlinks.length > 0;
         memoryDb = {
           smartlinks: loadedSmartlinks,
           offers: loadedOffers,
-          users: Array.isArray(parsed.users) ? parsed.users : [],
-          managers: Array.isArray(parsed.managers) ? parsed.managers : [],
-          deletedUsers: Array.isArray(parsed.deletedUsers) ? parsed.deletedUsers : [],
-          deletedManagers: Array.isArray(parsed.deletedManagers) ? parsed.deletedManagers : [],
-          hasAdminSyncedCatalog: Boolean(parsed.hasAdminSyncedCatalog),
+          users: dedupeServerUsers(
+            Array.isArray(parsed.users) ? parsed.users : [],
+            new Set(loadedDeletedUsers)
+          ),
+          managers: dedupeServerManagers(
+            Array.isArray(parsed.managers) ? parsed.managers : [],
+            new Set(loadedDeletedManagers)
+          ),
+          deletedUsers: loadedDeletedUsers,
+          deletedManagers: loadedDeletedManagers,
+          deletedOffers: loadedDeletedOffers,
+          deletedSmartlinks: loadedDeletedSmartlinks,
+          hasAdminSyncedCatalog: Boolean(parsed.hasAdminSyncedCatalog) && hasCatalogEntries,
           registrationMode: parsed.registrationMode === 'auto_approval' ? 'auto_approval' : 'manual_approval',
           platformSettings:
             parsed.platformSettings && typeof parsed.platformSettings === 'object'
@@ -239,6 +387,9 @@ function loadDb(): TrackingDB {
     } catch (err) {
       console.warn('Could not read tracking DB file, using memory state:', err);
     }
+  }
+  if (!Array.isArray(memoryDb.users) || memoryDb.users.length === 0) {
+    memoryDb.users = [{ ...DEFAULT_SUPER_ADMIN }];
   }
   if (checkServerDailyReset(memoryDb)) {
     saveDb(memoryDb);
@@ -391,65 +542,54 @@ function renderTrackingFallbackHtml(opts: {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '15mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '15mb' }));
+  app.use(express.json({ limit: '50mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
-  // Helper to safely merge user lists by id without wiping newly registered users
+  // Helper to safely merge user lists by id & email without duplicating or resurrecting deleted users
   const mergeServerUsers = (
     current: ServerUser[],
     incoming: ServerUser[],
-    deletedSet: Set<string>
+    deletedSetLower: Set<string>
   ): ServerUser[] => {
-    const map = new Map<string, ServerUser>();
-    current.forEach((u) => {
-      if (!u?.id) return;
-      const emailKey = (u.email || '').toLowerCase();
-      if (deletedSet.has(u.id) || (emailKey && deletedSet.has(emailKey))) return;
-      map.set(u.id, u);
-    });
-    incoming.forEach((u) => {
-      if (!u?.id) return;
-      const emailKey = (u.email || '').toLowerCase();
-      if (deletedSet.has(u.id) || (emailKey && deletedSet.has(emailKey))) return;
-      const existing = map.get(u.id);
-      if (!existing) {
-        map.set(u.id, u);
-      } else {
-        const existingTs = existing.updatedAt ? Date.parse(existing.updatedAt) : 0;
-        const incomingTs = u.updatedAt ? Date.parse(u.updatedAt) : 0;
-        if (incomingTs >= existingTs) {
-          map.set(u.id, { ...existing, ...u });
-        }
-      }
-    });
-    return Array.from(map.values());
+    return dedupeServerUsers([...current, ...incoming], deletedSetLower);
   };
 
   const mergeServerManagers = (
     current: ServerManagerProfile[],
     incoming: ServerManagerProfile[],
-    deletedMgrSet: Set<string>
+    deletedMgrSetLower: Set<string>
   ): ServerManagerProfile[] => {
-    const map = new Map<string, ServerManagerProfile>();
-    current.forEach((m) => {
-      if (!m?.id) return;
-      const emailKey = (m.email || '').toLowerCase();
-      if (deletedMgrSet.has(m.id) || deletedMgrSet.has(m.userId) || (emailKey && deletedMgrSet.has(emailKey))) return;
-      map.set(m.userId || m.id, m);
+    return dedupeServerManagers([...current, ...incoming], deletedMgrSetLower);
+  };
+
+  const mergeServerCatalog = <T extends { id: string; updatedAt?: string; createdAt?: string }>(
+    current: T[],
+    incoming: T[],
+    deletedSet: Set<string>
+  ): T[] => {
+    const map = new Map<string, T>();
+    current.forEach((item) => {
+      if (!item?.id || deletedSet.has(item.id)) return;
+      map.set(item.id, item);
     });
-    incoming.forEach((m) => {
-      if (!m?.id) return;
-      const emailKey = (m.email || '').toLowerCase();
-      if (deletedMgrSet.has(m.id) || deletedMgrSet.has(m.userId) || (emailKey && deletedMgrSet.has(emailKey))) return;
-      const key = m.userId || m.id;
-      const existing = map.get(key);
+    incoming.forEach((item) => {
+      if (!item?.id || deletedSet.has(item.id)) return;
+      const existing = map.get(item.id);
       if (!existing) {
-        map.set(key, m);
+        map.set(item.id, item);
       } else {
-        const existingTs = existing.updatedAt ? Date.parse(existing.updatedAt) : 0;
-        const incomingTs = m.updatedAt ? Date.parse(m.updatedAt) : 0;
+        const existingTs = existing.updatedAt
+          ? Date.parse(existing.updatedAt)
+          : existing.createdAt
+          ? Date.parse(existing.createdAt)
+          : 0;
+        const incomingTs = item.updatedAt
+          ? Date.parse(item.updatedAt)
+          : item.createdAt
+          ? Date.parse(item.createdAt)
+          : 0;
         if (incomingTs >= existingTs) {
-          map.set(key, { ...existing, ...m });
+          map.set(item.id, { ...existing, ...item });
         }
       }
     });
@@ -466,6 +606,8 @@ async function startServer() {
       managers,
       deletedUsers,
       deletedManagers,
+      deletedOffers,
+      deletedSmartlinks,
       registrationMode,
       platformSettings,
       isAdminSync,
@@ -475,24 +617,44 @@ async function startServer() {
     // so new visitors opening the signup/landing page NEVER overwrite server state!
     if (isAdminSync === true) {
       if (Array.isArray(deletedUsers)) {
-        const dSet = new Set([...(db.deletedUsers || []), ...deletedUsers]);
+        const dSet = new Set([
+          ...(db.deletedUsers || []).map((x) => String(x).toLowerCase()),
+          ...deletedUsers.map((x: any) => String(x).toLowerCase()),
+        ]);
         db.deletedUsers = Array.from(dSet);
       }
       if (Array.isArray(deletedManagers)) {
-        const dmSet = new Set([...(db.deletedManagers || []), ...deletedManagers]);
+        const dmSet = new Set([
+          ...(db.deletedManagers || []).map((x) => String(x).toLowerCase()),
+          ...deletedManagers.map((x: any) => String(x).toLowerCase()),
+        ]);
         db.deletedManagers = Array.from(dmSet);
       }
+      if (Array.isArray(deletedOffers)) {
+        const doSet = new Set([...(db.deletedOffers || []), ...deletedOffers]);
+        db.deletedOffers = Array.from(doSet);
+      }
+      if (Array.isArray(deletedSmartlinks)) {
+        const dsSet = new Set([...(db.deletedSmartlinks || []), ...deletedSmartlinks]);
+        db.deletedSmartlinks = Array.from(dsSet);
+      }
 
-      const deletedUserSet = new Set(db.deletedUsers || []);
-      const deletedMgrSet = new Set(db.deletedManagers || []);
+      const deletedUserSet = new Set((db.deletedUsers || []).map((x) => String(x).toLowerCase()));
+      const deletedMgrSet = new Set((db.deletedManagers || []).map((x) => String(x).toLowerCase()));
+      const deletedOfferSet = new Set(db.deletedOffers || []);
+      const deletedSmartlinkSet = new Set(db.deletedSmartlinks || []);
 
       if (Array.isArray(smartlinks)) {
-        db.smartlinks = smartlinks;
-        db.hasAdminSyncedCatalog = true;
+        db.smartlinks = mergeServerCatalog(db.smartlinks || [], smartlinks, deletedSmartlinkSet);
+        if (db.smartlinks.length > 0 || (db.deletedSmartlinks || []).length > 0) {
+          db.hasAdminSyncedCatalog = true;
+        }
       }
       if (Array.isArray(offers)) {
-        db.offers = offers;
-        db.hasAdminSyncedCatalog = true;
+        db.offers = mergeServerCatalog(db.offers || [], offers, deletedOfferSet);
+        if (db.offers.length > 0 || (db.deletedOffers || []).length > 0) {
+          db.hasAdminSyncedCatalog = true;
+        }
       }
       if (Array.isArray(users)) {
         db.users = mergeServerUsers(db.users, users, deletedUserSet);
@@ -540,6 +702,14 @@ async function startServer() {
   // 1a. Register a new publisher/user from ANY Chrome browser and persist on server immediately
   app.post('/api/users/register', (req, res) => {
     const db = loadDb();
+    if (db.platformSettings?.maintenanceMode) {
+      return res.status(403).json({
+        success: false,
+        code: 'MAINTENANCE_MODE',
+        error:
+          'এখন ওয়েবসাইট আপডেট চলছে, একটু অপেক্ষা করুন। আপডেট চলাকালীন কেউ নতুন Register করতে পারবেন না। আমাদের সাথে থাকার জন্য ধন্যবাদ।',
+      });
+    }
     const { user, referralCode } = req.body || {};
     if (!user || !user.email || !user.name) {
       return res.status(400).json({ success: false, error: 'Missing required user fields.' });
@@ -630,6 +800,15 @@ async function startServer() {
 
   // 1a-otp. Send OTP verification code to publisher/manager email before registration
   app.post('/api/auth/send-otp', (req, res) => {
+    const db = loadDb();
+    if (db.platformSettings?.maintenanceMode) {
+      return res.status(403).json({
+        success: false,
+        code: 'MAINTENANCE_MODE',
+        error:
+          'এখন ওয়েবসাইট আপডেট চলছে, একটু অপেক্ষা করুন। আপডেট চলাকালীন নতুন রেজিস্ট্রেশন বন্ধ রয়েছে।',
+      });
+    }
     const { email } = req.body || {};
     const cleanEmail = String(email || '').trim().toLowerCase();
     if (!cleanEmail || !cleanEmail.includes('@') || !cleanEmail.includes('.')) {
@@ -637,7 +816,6 @@ async function startServer() {
     }
 
     const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
-    const db = loadDb();
     if (!(db as any).otpCodes) (db as any).otpCodes = {};
     (db as any).otpCodes[cleanEmail] = {
       code: otpCode,
@@ -660,6 +838,14 @@ async function startServer() {
     const cleanCode = String(code || '').trim();
 
     const db = loadDb();
+    if (db.platformSettings?.maintenanceMode) {
+      return res.status(403).json({
+        success: false,
+        code: 'MAINTENANCE_MODE',
+        error:
+          'এখন ওয়েবসাইট আপডেট চলছে, একটু অপেক্ষা করুন। আপডেট চলাকালীন নতুন রেজিস্ট্রেশন বন্ধ রয়েছে।',
+      });
+    }
     const otpMap = (db as any).otpCodes || {};
     if (!otpMap[cleanEmail]) {
       return res.status(400).json({ success: false, error: 'এই জিমেইলের জন্য কোনো কোড পাঠানো হয়নি বা মেয়াদ শেষ হয়েছে।' });
@@ -690,14 +876,54 @@ async function startServer() {
     let savedMgr: ServerManagerProfile | undefined;
 
     if (user && user.id) {
-      const cleanEmail = (user.email || '').toLowerCase();
+      const cleanEmail = String(user.email || '').trim().toLowerCase();
+      if (
+        cleanEmail &&
+        db.users.some(
+          (u) => u.id !== user.id && String(u.email || '').trim().toLowerCase() === cleanEmail
+        )
+      ) {
+        return res.status(409).json({
+          success: false,
+          error: 'এই জিমেইলটি ইতিমধ্যেই অন্য একটি অ্যাকাউন্টে ব্যবহৃত হচ্ছে।',
+        });
+      }
+    }
+
+    if (managerProfile && managerProfile.id) {
+      const cleanMgrEmail = String(managerProfile.email || '').trim().toLowerCase();
+      if (
+        cleanMgrEmail &&
+        db.managers.some(
+          (m) =>
+            m.id !== managerProfile.id &&
+            m.userId !== managerProfile.userId &&
+            String(m.email || '').trim().toLowerCase() === cleanMgrEmail
+        )
+      ) {
+        return res.status(409).json({
+          success: false,
+          error: 'এই জিমেইলটি ইতিমধ্যেই অন্য একটি ম্যানেজার অ্যাকাউন্টে ব্যবহৃত হচ্ছে।',
+        });
+      }
+    }
+
+    if (user && user.id) {
+      const cleanEmail = String(user.email || '').trim().toLowerCase();
       db.deletedUsers = (db.deletedUsers || []).filter(
-        (d) => d !== user.id && (!cleanEmail || d !== cleanEmail)
+        (d) => d.toLowerCase() !== String(user.id).toLowerCase() && (!cleanEmail || d.toLowerCase() !== cleanEmail)
       );
-      const stampedUser: ServerUser = { ...user, updatedAt: serverNow };
-      const idx = db.users.findIndex(
-        (u) => u.id === user.id || (cleanEmail && (u.email || '').toLowerCase() === cleanEmail)
-      );
+      const isSuperAdmin = user.id === 'user_admin' || user.role === 'super_admin';
+      const idx = db.users.findIndex((u) => u.id === user.id);
+      const existingUser = idx !== -1 ? db.users[idx] : undefined;
+      const stampedUser: ServerUser = {
+        ...user,
+        email: isSuperAdmin ? 'clickdealeradmin@gmail.com' : String(user.email || '').trim(),
+        password: isSuperAdmin
+          ? existingUser?.password || DEFAULT_SUPER_ADMIN.password
+          : user.password ?? existingUser?.password,
+        updatedAt: serverNow,
+      };
       if (idx !== -1) {
         db.users[idx] = { ...db.users[idx], ...stampedUser };
         savedUser = db.users[idx];
@@ -739,20 +965,22 @@ async function startServer() {
     }
 
     if (managerProfile && managerProfile.id) {
-      const cleanMgrEmail = (managerProfile.email || '').toLowerCase();
+      const cleanMgrEmail = String(managerProfile.email || '').trim().toLowerCase();
       db.deletedManagers = (db.deletedManagers || []).filter(
         (d) =>
-          d !== managerProfile.id &&
-          d !== managerProfile.userId &&
-          (!cleanMgrEmail || d !== cleanMgrEmail)
+          d.toLowerCase() !== String(managerProfile.id).toLowerCase() &&
+          d.toLowerCase() !== String(managerProfile.userId || '').toLowerCase() &&
+          (!cleanMgrEmail || d.toLowerCase() !== cleanMgrEmail)
       );
-      const stampedMgr: ServerManagerProfile = {
-        ...managerProfile,
-        updatedAt: serverNow,
-      };
       const mIdx = db.managers.findIndex(
         (m) => m.userId === managerProfile.userId || m.id === managerProfile.id
       );
+      const stampedMgr: ServerManagerProfile = {
+        ...managerProfile,
+        email: String(managerProfile.email || '').trim(),
+        password: managerProfile.password ?? (mIdx !== -1 ? db.managers[mIdx].password : undefined),
+        updatedAt: serverNow,
+      };
       if (mIdx !== -1) {
         db.managers[mIdx] = { ...db.managers[mIdx], ...stampedMgr };
         savedMgr = db.managers[mIdx];
@@ -798,12 +1026,22 @@ async function startServer() {
           error: 'ভুল অ্যাডমিন পাসওয়ার্ড! সঠিক পাসওয়ার্ড প্রদান করুন।',
         });
       }
-    } else if (user.password && password !== user.password) {
-      return res.status(401).json({
-        success: false,
-        code: 'INVALID_PASSWORD',
-        error: 'ভুল পাসওয়ার্ড! অনুগ্রহ করে সঠিক পাসওয়ার্ড প্রদান করুন।',
-      });
+    } else {
+      if (db.platformSettings?.maintenanceMode) {
+        return res.status(403).json({
+          success: false,
+          code: 'MAINTENANCE_MODE',
+          error:
+            'এখন ওয়েবসাইট আপডেট চলছে, একটু অপেক্ষা করুন। আপডেট সম্পন্ন না হওয়া পর্যন্ত Login বন্ধ রয়েছে। আমাদের সাথে থাকার জন্য ধন্যবাদ।',
+        });
+      }
+      if (!user.password || password !== user.password) {
+        return res.status(401).json({
+          success: false,
+          code: 'INVALID_PASSWORD',
+          error: 'ভুল পাসওয়ার্ড! অনুগ্রহ করে সঠিক পাসওয়ার্ড প্রদান করুন।',
+        });
+      }
     }
 
     return res.json({ success: true, user });
@@ -817,31 +1055,37 @@ async function startServer() {
       return res.status(400).json({ success: false, error: 'Missing userId' });
     }
 
-    const delUsers = new Set(db.deletedUsers || []);
-    if (userId) delUsers.add(userId);
-    if (email) delUsers.add(String(email).toLowerCase());
+    const userIdLower = userId ? String(userId).toLowerCase() : '';
+    const managerIdLower = managerId ? String(managerId).toLowerCase() : '';
+    const emailLower = email ? String(email).trim().toLowerCase() : '';
+
+    const delUsers = new Set((db.deletedUsers || []).map((x) => String(x).toLowerCase()));
+    if (userIdLower) delUsers.add(userIdLower);
+    if (emailLower) delUsers.add(emailLower);
     db.deletedUsers = Array.from(delUsers);
 
     db.users = db.users.filter(
-      (u) => u.id !== userId && (!email || (u.email || '').toLowerCase() !== String(email).toLowerCase())
+      (u) =>
+        String(u.id).toLowerCase() !== userIdLower &&
+        (!emailLower || String(u.email || '').trim().toLowerCase() !== emailLower)
     );
 
     if (isManager || managerId) {
-      const delMgrs = new Set(db.deletedManagers || []);
-      if (managerId) delMgrs.add(managerId);
-      if (userId) delMgrs.add(userId);
-      if (email) delMgrs.add(String(email).toLowerCase());
+      const delMgrs = new Set((db.deletedManagers || []).map((x) => String(x).toLowerCase()));
+      if (managerIdLower) delMgrs.add(managerIdLower);
+      if (userIdLower) delMgrs.add(userIdLower);
+      if (emailLower) delMgrs.add(emailLower);
       db.deletedManagers = Array.from(delMgrs);
 
       db.managers = db.managers.filter(
         (m) =>
-          m.id !== managerId &&
-          m.userId !== userId &&
-          (!email || (m.email || '').toLowerCase() !== String(email).toLowerCase())
+          String(m.id).toLowerCase() !== managerIdLower &&
+          String(m.userId || '').toLowerCase() !== userIdLower &&
+          (!emailLower || String(m.email || '').trim().toLowerCase() !== emailLower)
       );
 
       db.users.forEach((u) => {
-        if (u.assignedManagerId === userId) {
+        if (u.assignedManagerId && String(u.assignedManagerId).toLowerCase() === userIdLower) {
           u.assignedManagerId = undefined;
           u.updatedAt = new Date().toISOString();
         }
@@ -920,15 +1164,8 @@ async function startServer() {
     const deletedUserSet = new Set((db.deletedUsers || []).map((x) => String(x).toLowerCase()));
     const deletedMgrSet = new Set((db.deletedManagers || []).map((x) => String(x).toLowerCase()));
 
-    const activeUsers = (db.users || []).filter(
-      (u) => !deletedUserSet.has(String(u.id).toLowerCase()) && !deletedUserSet.has(String(u.email || '').toLowerCase())
-    );
-    const activeManagers = (db.managers || []).filter(
-      (m) =>
-        !deletedMgrSet.has(String(m.id).toLowerCase()) &&
-        !deletedMgrSet.has(String(m.userId || '').toLowerCase()) &&
-        !deletedMgrSet.has(String(m.email || '').toLowerCase())
-    );
+    const activeUsers = dedupeServerUsers(db.users || [], deletedUserSet);
+    const activeManagers = dedupeServerManagers(db.managers || [], deletedMgrSet);
     const publisherCount = activeUsers.filter((u) => u.role === 'publisher').length;
     const managerUserIds = new Set<string>([
       ...activeUsers.filter((u) => u.role === 'manager').map((u) => u.id),
@@ -941,14 +1178,21 @@ async function startServer() {
         .toFixed(2)
     );
 
+    const deletedOfferSet = new Set(db.deletedOffers || []);
+    const deletedSmartlinkSet = new Set(db.deletedSmartlinks || []);
+    const activeOffers = (db.offers || []).filter((o) => o?.id && !deletedOfferSet.has(o.id));
+    const activeSmartlinks = (db.smartlinks || []).filter((s) => s?.id && !deletedSmartlinkSet.has(s.id));
+
     return res.json({
       success: true,
-      users: db.users,
-      managers: db.managers,
+      users: activeUsers,
+      managers: activeManagers,
       deletedUsers: db.deletedUsers || [],
       deletedManagers: db.deletedManagers || [],
-      offers: db.hasAdminSyncedCatalog ? db.offers : undefined,
-      smartlinks: db.hasAdminSyncedCatalog ? db.smartlinks : undefined,
+      deletedOffers: db.deletedOffers || [],
+      deletedSmartlinks: db.deletedSmartlinks || [],
+      offers: db.hasAdminSyncedCatalog ? activeOffers : undefined,
+      smartlinks: db.hasAdminSyncedCatalog ? activeSmartlinks : undefined,
       hasAdminSyncedCatalog: Boolean(db.hasAdminSyncedCatalog),
       registrationMode: db.registrationMode || 'manual_approval',
       platformSettings: db.platformSettings,

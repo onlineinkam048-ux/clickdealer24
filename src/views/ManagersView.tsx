@@ -47,9 +47,13 @@ export const ManagersView: React.FC<ManagersViewProps> = ({ currentUser, onStart
 
   // Edit Manager state
   const [editManager, setEditManager] = useState<ManagerProfile | null>(null);
+  const [showEditPassword, setShowEditPassword] = useState(false);
+  const [revealedPasswordIds, setRevealedPasswordIds] = useState<Record<string, boolean>>({});
+  const [copiedCredKey, setCopiedCredKey] = useState<string | null>(null);
   const [editFormData, setEditFormData] = useState<{
     name: string;
     email: string;
+    password: string;
     photo: string;
     status: UserStatus;
     telegram: string;
@@ -66,6 +70,7 @@ export const ManagersView: React.FC<ManagersViewProps> = ({ currentUser, onStart
   }>({
     name: '',
     email: '',
+    password: '',
     photo: '',
     status: 'active',
     telegram: '',
@@ -126,12 +131,24 @@ export const ManagersView: React.FC<ManagersViewProps> = ({ currentUser, onStart
     setTimeout(() => setCopiedId(null), 2000);
   };
 
+  const handleCopyCredential = (key: string, value: string) => {
+    if (!value) return;
+    navigator.clipboard.writeText(value);
+    setCopiedCredKey(key);
+    setTimeout(() => setCopiedCredKey(null), 1800);
+  };
+
   // Open Edit Modal
   const handleOpenEdit = (m: ManagerProfile) => {
+    const matchedUser = users.find(
+      (u) => u.id === m.userId || u.email.trim().toLowerCase() === (m.email || '').trim().toLowerCase()
+    );
     setEditManager(m);
+    setShowEditPassword(false);
     setEditFormData({
       name: m.name,
       email: m.email,
+      password: m.password || matchedUser?.password || '',
       photo: m.photo || '',
       status: m.status || 'active',
       telegram: m.telegram || '',
@@ -158,6 +175,7 @@ export const ManagersView: React.FC<ManagersViewProps> = ({ currentUser, onStart
       {
         name: editFormData.name.trim(),
         email: editFormData.email.trim(),
+        ...(editFormData.password.trim() ? { password: editFormData.password.trim() } : {}),
         photo: editFormData.photo.trim() || editManager.photo,
         status: editFormData.status,
         telegram: editFormData.telegram.trim(),
@@ -334,33 +352,99 @@ export const ManagersView: React.FC<ManagersViewProps> = ({ currentUser, onStart
         ) : (
           managers.map((m) => {
             const isSelf = m.userId === currentUser.id;
+            const matchedUser = users.find(
+              (u) =>
+                u.id === m.userId ||
+                u.email.trim().toLowerCase() === (m.email || '').trim().toLowerCase()
+            );
+            const resolvedPassword = m.password || matchedUser?.password || '';
             return (
               <div
                 key={m.id}
                 className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4 hover:border-slate-700 transition-all"
               >
                 <div className="flex items-start justify-between">
-                  <div className="flex items-center space-x-3.5">
+                  <div className="flex items-center space-x-3.5 min-w-0">
                     <img
                       src={m.photo}
                       alt={m.name}
-                      className="w-12 h-12 rounded-xl object-cover border border-purple-500/40"
+                      className="w-12 h-12 rounded-xl object-cover border border-purple-500/40 shrink-0"
                     />
-                    <div>
+                    <div className="min-w-0">
                       <div className="flex items-center space-x-2">
-                        <h3 className="text-sm font-bold text-white">{m.name}</h3>
+                        <h3 className="text-sm font-bold text-white truncate">{m.name}</h3>
                         {isSelf && (
                           <span className="text-[9px] px-1.5 py-0.2 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 font-mono">
                             You
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-slate-400">{m.email}</p>
+                      <div className="flex items-center space-x-1.5 mt-0.5">
+                        <p className="text-xs text-slate-400 truncate font-mono">{m.email}</p>
+                        {isSuperAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => handleCopyCredential(`mgr_email_${m.id}`, m.email)}
+                            className="p-0.5 text-slate-500 hover:text-purple-300 transition-colors shrink-0"
+                            title="জিমেইল কপি করুন"
+                          >
+                            {copiedCredKey === `mgr_email_${m.id}` ? (
+                              <Check className="w-3 h-3 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                          </button>
+                        )}
+                      </div>
                       <div className="flex items-center space-x-2 text-[10px] text-purple-300 font-semibold mt-0.5">
                         <span>Code: {m.referralCode}</span>
                         <span>•</span>
                         <span>{m.assignedPublisherCount} পাবলিশার বরাদ্দ</span>
                       </div>
+                      {isSuperAdmin && (
+                        <div className="mt-1.5 inline-flex items-center space-x-1.5 px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-[10px]">
+                          <Lock className="w-2.5 h-2.5 text-amber-400 shrink-0" />
+                          <span className="text-slate-400">Pass:</span>
+                          {resolvedPassword ? (
+                            <>
+                              <span className="font-mono text-amber-200 select-all">
+                                {revealedPasswordIds[m.id] ? resolvedPassword : '••••••••'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setRevealedPasswordIds((prev) => ({
+                                    ...prev,
+                                    [m.id]: !prev[m.id],
+                                  }))
+                                }
+                                className="p-0.5 text-slate-400 hover:text-white transition-colors"
+                                title={revealedPasswordIds[m.id] ? 'লুকান' : 'পাসওয়ার্ড দেখুন'}
+                              >
+                                {revealedPasswordIds[m.id] ? (
+                                  <EyeOff className="w-3 h-3" />
+                                ) : (
+                                  <Eye className="w-3 h-3" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyCredential(`mgr_pwd_${m.id}`, resolvedPassword)}
+                                className="p-0.5 text-slate-400 hover:text-emerald-300 transition-colors"
+                                title="পাসওয়ার্ড কপি করুন"
+                              >
+                                {copiedCredKey === `mgr_pwd_${m.id}` ? (
+                                  <Check className="w-3 h-3 text-emerald-400" />
+                                ) : (
+                                  <Copy className="w-3 h-3" />
+                                )}
+                              </button>
+                            </>
+                          ) : (
+                            <span className="text-rose-400 font-medium">সেট নেই</span>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -525,15 +609,38 @@ export const ManagersView: React.FC<ManagersViewProps> = ({ currentUser, onStart
 
                 <div>
                   <label className="text-[11px] font-semibold text-slate-300 block mb-1">
-                    ইমেইল (Email) *
+                    জিমেইল / ইমেইল (Gmail / Email) *
                   </label>
                   <input
                     type="email"
                     required
                     value={editFormData.email}
                     onChange={(e) => setEditFormData({ ...editFormData, email: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none"
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none font-mono"
                   />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                  অ্যাকাউন্ট পাসওয়ার্ড (Password)
+                </label>
+                <div className="relative">
+                  <input
+                    type={showEditPassword ? 'text' : 'password'}
+                    value={editFormData.password}
+                    onChange={(e) => setEditFormData({ ...editFormData, password: e.target.value })}
+                    placeholder="নতুন পাসওয়ার্ড দিন (খালি রাখলে আগেরটি থাকবে)"
+                    className="w-full pl-3 pr-10 py-2 bg-slate-950 border border-slate-700 rounded-xl text-amber-200 focus:border-purple-500 focus:outline-none font-mono text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowEditPassword(!showEditPassword)}
+                    className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-200 transition-colors"
+                    title={showEditPassword ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
+                  >
+                    {showEditPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
                 </div>
               </div>
 
@@ -733,83 +840,6 @@ export const ManagersView: React.FC<ManagersViewProps> = ({ currentUser, onStart
         </div>
       )}
 
-      {/* ===================== DELETE MANAGER CONFIRMATION MODAL ===================== */}
-      {deleteTarget && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-rose-500/40 rounded-2xl max-w-md w-full p-6 shadow-2xl animate-in zoom-in-95">
-            <div className="flex items-start space-x-3 mb-4">
-              <div className="p-2.5 rounded-xl bg-rose-500/20 text-rose-400 border border-rose-500/30 shrink-0">
-                <AlertTriangle className="w-6 h-6" />
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-white">ম্যানেজার স্থায়ীভাবে ডিলেট নিশ্চিতকরণ</h3>
-                <p className="text-xs text-rose-300/80 mt-1">
-                  Permanent Manager Profile & Account Termination
-                </p>
-              </div>
-            </div>
-
-            <div className="p-3 bg-slate-950 rounded-xl border border-slate-800 text-xs space-y-1.5 mb-4">
-              <div className="flex justify-between">
-                <span className="text-slate-400">ম্যানেজারের নাম:</span>
-                <span className="font-semibold text-white">{deleteTarget.name}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">ইমেইল:</span>
-                <span className="font-mono text-slate-200">{deleteTarget.email}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">রেফারেল কোড:</span>
-                <span className="font-mono text-purple-300">{deleteTarget.referralCode}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">বরাদ্দকৃত পাবলিশার:</span>
-                <span className="font-bold text-amber-400">{deleteTarget.assignedPublisherCount} জন</span>
-              </div>
-            </div>
-
-            <p className="text-xs text-slate-300 mb-3 leading-relaxed">
-              সতর্কতা: এই ম্যানেজারকে ডিলেট করলে তার অ্যাকাউন্টটি সম্পূর্ণভাবে মুছে ফেলা হবে এবং{' '}
-              <strong className="text-amber-400">
-                তার অধীনে থাকা সকল পাবলিশার স্বয়ংক্রিয়ভাবে ডিরেক্ট নেটওয়ার্ক (Direct Network)-এ রূপান্তরিত হবে।
-              </strong>
-            </p>
-
-            <form onSubmit={handleConfirmDelete} className="space-y-3 text-xs">
-              <div>
-                <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                  ডিলেট করার কারণ (Audit Log Reason) *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={deleteReason}
-                  onChange={(e) => setDeleteReason(e.target.value)}
-                  placeholder="যেমন: কর্মসংস্থান সমাপ্তি অথবা অ্যাকাউন্ট বাতিল"
-                  className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-rose-500 focus:outline-none"
-                />
-              </div>
-
-              <div className="flex items-center justify-end space-x-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setDeleteTarget(null)}
-                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-medium"
-                >
-                  বাতিল (Cancel)
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl font-semibold flex items-center space-x-1.5 shadow-lg shadow-rose-600/20"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>স্থায়ীভাবে ডিলেট করুন</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* ===================== ADD NEW MANAGER MODAL ===================== */}
       {isAddModalOpen && (

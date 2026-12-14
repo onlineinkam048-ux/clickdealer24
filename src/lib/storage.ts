@@ -686,21 +686,34 @@ export function getUserRoleDisplayId(user?: { role?: string; accountNumber?: num
 }
 
 export function getAllUsers(): User[] {
-  const deletedUserIds = new Set(loadFromStorage<string[]>(STORAGE_KEYS.DELETED_USERS, []));
+  const deletedUserIds = new Set(
+    loadFromStorage<string[]>(STORAGE_KEYS.DELETED_USERS, []).map((d) => String(d).toLowerCase())
+  );
   let users = loadFromStorage(STORAGE_KEYS.USERS, INITIAL_USERS);
   let hasChange = false;
 
-  // Actively purge removed account 109 / user_admin_2 / clickdealerofficial24@gmail.com / old admin@clickdealer.cpa and deleted users
+  // Actively purge removed account 109 / user_admin_2 / clickdealerofficial24@gmail.com / old admin@clickdealer.cpa, deleted users, and duplicate emails
+  const seenEmails = new Set<string>();
+  const seenIds = new Set<string>();
   const filteredUsers = users.filter((u) => {
+    if (!u || !u.id || !u.email) return false;
+    const idLower = String(u.id).toLowerCase();
+    const emailLower = String(u.email).trim().toLowerCase();
+    const isAdmin = u.id === 'user_admin' || u.role === 'super_admin';
     const isRemovedAdmin =
       u.accountNumber === 109 ||
       u.id === 'user_admin_2' ||
-      u.email.toLowerCase() === 'clickdealerofficial24@gmail.com' ||
-      u.email.toLowerCase() === 'admin@clickdealer.cpa';
+      emailLower === 'clickdealerofficial24@gmail.com' ||
+      emailLower === 'admin@clickdealer.cpa';
     if (isRemovedAdmin) return false;
-    if (deletedUserIds.has(u.id) || deletedUserIds.has(u.email.toLowerCase())) {
+    if (!isAdmin && (deletedUserIds.has(idLower) || deletedUserIds.has(emailLower))) {
       return false;
     }
+    if (seenIds.has(idLower) || seenEmails.has(emailLower)) {
+      return false;
+    }
+    seenIds.add(idLower);
+    seenEmails.add(emailLower);
     return true;
   });
 
@@ -710,11 +723,19 @@ export function getAllUsers(): User[] {
   }
 
   // Ensure initial users are present in storage ONLY IF not deleted
-  const existingIds = new Set(users.map((u) => u.id));
-  const existingEmails = new Set(users.map((u) => u.email.toLowerCase()));
+  const existingIds = new Set(users.map((u) => String(u.id).toLowerCase()));
+  const existingEmails = new Set(users.map((u) => u.email.trim().toLowerCase()));
   INITIAL_USERS.forEach((initUser) => {
-    const isDeleted = deletedUserIds.has(initUser.id) || deletedUserIds.has(initUser.email.toLowerCase());
-    if (!isDeleted && !existingIds.has(initUser.id) && !existingEmails.has(initUser.email.toLowerCase())) {
+    const isAdmin = initUser.id === 'user_admin' || initUser.role === 'super_admin';
+    const isDeleted =
+      !isAdmin &&
+      (deletedUserIds.has(initUser.id.toLowerCase()) ||
+        deletedUserIds.has(initUser.email.toLowerCase()));
+    if (
+      !isDeleted &&
+      !existingIds.has(initUser.id.toLowerCase()) &&
+      !existingEmails.has(initUser.email.toLowerCase())
+    ) {
       users.push(initUser);
       hasChange = true;
     }
@@ -1052,6 +1073,7 @@ export function updateUserStatus(
   reason: string,
   adminUser: User
 ): { success: boolean; error?: string } {
+  lastLocalUserMutationAt = Date.now();
   const users = getAllUsers();
   const target = users.find((u) => u.id === userId);
   if (!target) return { success: false, error: 'User account not found.' };
@@ -1179,15 +1201,33 @@ export function adjustPublisherBalance(
 }
 
 export function getAllManagers(): ManagerProfile[] {
-  const deletedMgrIds = new Set(loadFromStorage<string[]>(STORAGE_KEYS.DELETED_MANAGERS, []));
+  const deletedMgrIds = new Set(
+    loadFromStorage<string[]>(STORAGE_KEYS.DELETED_MANAGERS, []).map((d) => String(d).toLowerCase())
+  );
   let managers = loadFromStorage(STORAGE_KEYS.MANAGERS, INITIAL_MANAGERS);
   let changed = false;
 
-  // Filter out any managers that were explicitly deleted
+  // Filter out deleted managers and deduplicate by userId/email
+  const seenMgrKeys = new Set<string>();
+  const seenMgrEmails = new Set<string>();
   const filtered = managers.filter((m) => {
-    if (deletedMgrIds.has(m.id) || deletedMgrIds.has(m.userId) || (m.email && deletedMgrIds.has(m.email.toLowerCase()))) {
+    if (!m || !m.id) return false;
+    const idLower = String(m.id).toLowerCase();
+    const userIdLower = String(m.userId || '').toLowerCase();
+    const emailLower = String(m.email || '').trim().toLowerCase();
+    if (
+      deletedMgrIds.has(idLower) ||
+      (userIdLower && deletedMgrIds.has(userIdLower)) ||
+      (emailLower && deletedMgrIds.has(emailLower))
+    ) {
       return false;
     }
+    const key = userIdLower || idLower;
+    if (seenMgrKeys.has(key) || (emailLower && seenMgrEmails.has(emailLower))) {
+      return false;
+    }
+    seenMgrKeys.add(key);
+    if (emailLower) seenMgrEmails.add(emailLower);
     return true;
   });
 
@@ -1200,8 +1240,8 @@ export function getAllManagers(): ManagerProfile[] {
   const existingEmails = new Set(managers.map((m) => (m.email || '').toLowerCase()));
   INITIAL_MANAGERS.forEach((initMgr) => {
     const isDeleted =
-      deletedMgrIds.has(initMgr.id) ||
-      deletedMgrIds.has(initMgr.userId) ||
+      deletedMgrIds.has(initMgr.id.toLowerCase()) ||
+      deletedMgrIds.has(initMgr.userId.toLowerCase()) ||
       (initMgr.email && deletedMgrIds.has(initMgr.email.toLowerCase()));
     if (!isDeleted && !existingMgrUserIds.has(initMgr.userId) && !existingEmails.has(initMgr.email.toLowerCase())) {
       managers.push(initMgr);
@@ -1215,6 +1255,10 @@ export function getAllManagers(): ManagerProfile[] {
     const matchedUser = users.find((u) => u.id === m.userId || u.email === m.email);
     if (matchedUser && matchedUser.accountNumber && m.accountNumber !== matchedUser.accountNumber) {
       m.accountNumber = matchedUser.accountNumber;
+      changed = true;
+    }
+    if (matchedUser?.password && !m.password) {
+      m.password = matchedUser.password;
       changed = true;
     }
     if (m.referralCode) {
@@ -1237,6 +1281,7 @@ export function adminUpdateUser(
   adminUser: User,
   reason?: string
 ): { success: boolean; user?: User; error?: string } {
+  lastLocalUserMutationAt = Date.now();
   const users = getAllUsers();
   const index = users.findIndex((u) => u.id === userId);
   if (index === -1) {
@@ -1246,6 +1291,7 @@ export function adminUpdateUser(
   const existing = users[index];
   const oldRole = existing.role;
   const newRole = updates.role ?? oldRole;
+  const isTargetSuperAdmin = existing.id === 'user_admin' || existing.role === 'super_admin';
 
   // If calling user is a manager, restrict editing to their own publishers
   if (adminUser.role === 'manager') {
@@ -1256,9 +1302,10 @@ export function adminUpdateUser(
     if (!isOwner) {
       return { success: false, error: 'You can only edit publishers registered under your own account.' };
     }
-    // Prevent managers from changing role or transferring publisher to another manager
+    // Prevent managers from changing role, password, or transferring publisher to another manager
     updates.role = 'publisher';
     updates.assignedManagerId = existing.assignedManagerId;
+    delete updates.password;
   }
 
   // Prevent self-demoting the active super admin from super_admin to another role if it's the current user
@@ -1271,10 +1318,36 @@ export function adminUpdateUser(
     return { success: false, error: 'Cannot suspend or deactivate your own active Super Admin account.' };
   }
 
+  const nextEmail = isTargetSuperAdmin
+    ? existing.email
+    : updates.email !== undefined
+    ? updates.email.trim()
+    : existing.email;
+
+  if (!isTargetSuperAdmin) {
+    if (!nextEmail || !nextEmail.includes('@')) {
+      return { success: false, error: 'অনুগ্রহ করে একটি সঠিক জিমেইল ঠিকানা দিন।' };
+    }
+    const emailConflict = users.find(
+      (u) => u.id !== userId && u.email.trim().toLowerCase() === nextEmail.toLowerCase()
+    );
+    if (emailConflict) {
+      return { success: false, error: 'এই জিমেইলটি ইতিমধ্যেই অন্য একটি অ্যাকাউন্টে ব্যবহৃত হচ্ছে।' };
+    }
+  }
+
+  const nextPassword = isTargetSuperAdmin
+    ? existing.password
+    : adminUser.role === 'super_admin' && typeof updates.password === 'string' && updates.password.trim()
+    ? updates.password.trim()
+    : existing.password;
+
   const now = new Date().toISOString();
   const updatedUser: User = {
     ...existing,
     ...updates,
+    email: nextEmail,
+    password: nextPassword,
     updatedAt: now,
     balance: updates.balance
       ? { ...existing.balance, ...updates.balance }
@@ -1286,7 +1359,9 @@ export function adminUpdateUser(
 
   // Sync with ManagerProfiles
   const managers = getAllManagers();
-  const mIndex = managers.findIndex((m) => m.userId === userId || m.email === existing.email);
+  const mIndex = managers.findIndex(
+    (m) => m.userId === userId || m.email.trim().toLowerCase() === existing.email.trim().toLowerCase()
+  );
   let syncedMgrProfile: ManagerProfile | undefined;
 
   if (newRole === 'manager') {
@@ -1301,6 +1376,7 @@ export function adminUpdateUser(
         ...managers[mIndex],
         name: updatedUser.name,
         email: updatedUser.email,
+        password: updatedUser.password ?? managers[mIndex].password,
         photo: updatedUser.avatar,
         telegram: updatedUser.telegram || managers[mIndex].telegram,
         whatsapp: updatedUser.whatsapp || managers[mIndex].whatsapp,
@@ -1311,6 +1387,7 @@ export function adminUpdateUser(
         address: updatedUser.address,
         zipCode: updatedUser.zipCode,
         bio: updatedUser.bio,
+        referralCode: updatedUser.referralCode || managers[mIndex].referralCode,
         status: updatedUser.status,
         updatedAt: now,
       };
@@ -1323,6 +1400,7 @@ export function adminUpdateUser(
         accountNumber: updatedUser.accountNumber,
         name: updatedUser.name,
         email: updatedUser.email,
+        password: updatedUser.password,
         photo: updatedUser.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
         telegram: updatedUser.telegram || '@manager',
         whatsapp: updatedUser.whatsapp || '+12025550199',
@@ -1389,6 +1467,7 @@ export function deleteUser(
   adminUser: User,
   reason?: string
 ): { success: boolean; error?: string } {
+  lastLocalUserMutationAt = Date.now();
   const users = getAllUsers();
   const target = users.find((u) => u.id === userId);
   if (!target) {
@@ -1492,6 +1571,14 @@ export async function registerPublisherWithServer(
   newUser: User,
   referralCode?: string
 ): Promise<{ success: boolean; user?: User; error?: string }> {
+  if (getPlatformSettings().maintenanceMode) {
+    return {
+      success: false,
+      error:
+        'এখন ওয়েবসাইট আপডেট চলছে, একটু অপেক্ষা করুন। আপডেট চলাকালীন কেউ নতুন Register করতে পারবেন না। আমাদের সাথে থাকার জন্য ধন্যবাদ।',
+    };
+  }
+
   const cleanEmail = newUser.email.trim().toLowerCase();
   const localExisting = getAllUsers().find((u) => u.email.toLowerCase() === cleanEmail);
   if (localExisting) {
@@ -1506,6 +1593,8 @@ export async function registerPublisherWithServer(
     updatedAt: newUser.updatedAt || new Date().toISOString(),
   };
 
+  lastLocalUserMutationAt = Date.now();
+  inFlightUserUpserts.add(finalUser.id);
   if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
     try {
       const res = await fetch('/api/users/register', {
@@ -1514,12 +1603,14 @@ export async function registerPublisherWithServer(
         body: JSON.stringify({ user: finalUser, referralCode }),
       });
       const payload = await res.json().catch(() => null);
-      if (res.status === 409) {
+      if (res.status === 403 || res.status === 409) {
         return {
           success: false,
           error:
             payload?.error ||
-            'এই ইমেইল দিয়ে ইতিমধ্যেই একটি অ্যাকাউন্ট তৈরি করা আছে। অনুগ্রহ করে Member Login থেকে লগইন করুন।',
+            (res.status === 403
+              ? 'এখন ওয়েবসাইট আপডেট চলছে, একটু অপেক্ষা করুন। আপডেট চলাকালীন রেজিস্ট্রেশন বন্ধ রয়েছে।'
+              : 'এই ইমেইল দিয়ে ইতিমধ্যেই একটি অ্যাকাউন্ট তৈরি করা আছে। অনুগ্রহ করে Member Login থেকে লগইন করুন।'),
         };
       }
       if (res.ok && payload?.success && payload?.user) {
@@ -1527,7 +1618,12 @@ export async function registerPublisherWithServer(
       }
     } catch {
       // Fallback to local persistence if offline
+    } finally {
+      inFlightUserUpserts.delete(finalUser.id);
+      inFlightUserUpserts.delete(newUser.id);
     }
+  } else {
+    inFlightUserUpserts.delete(finalUser.id);
   }
 
   const users = getAllUsers().filter(
@@ -1629,6 +1725,7 @@ export function adminCreateUser(
   },
   adminUser: User
 ): { success: boolean; user?: User; error?: string } {
+  lastLocalUserMutationAt = Date.now();
   const users = getAllUsers();
   const existing = users.find((u) => u.email.toLowerCase() === userData.email.toLowerCase());
   if (existing) {
@@ -1775,6 +1872,7 @@ export function adminUpdateManager(
   adminUser: User,
   reason?: string
 ): { success: boolean; manager?: ManagerProfile; error?: string } {
+  lastLocalUserMutationAt = Date.now();
   const managers = getAllManagers();
   const mIndex = managers.findIndex((m) => m.id === managerId || m.userId === managerId);
   if (mIndex === -1) {
@@ -1783,9 +1881,36 @@ export function adminUpdateManager(
 
   const now = new Date().toISOString();
   const existing = managers[mIndex];
+  const users = getAllUsers();
+  const uIndex = users.findIndex(
+    (u) => u.id === existing.userId || u.email.trim().toLowerCase() === existing.email.trim().toLowerCase()
+  );
+
+  const nextEmail = updates.email !== undefined ? updates.email.trim() : existing.email;
+  if (!nextEmail || !nextEmail.includes('@')) {
+    return { success: false, error: 'অনুগ্রহ করে একটি সঠিক জিমেইল ঠিকানা দিন।' };
+  }
+  const emailLower = nextEmail.toLowerCase();
+  const mgrConflict = managers.find(
+    (m) => m.id !== existing.id && m.userId !== existing.userId && (m.email || '').trim().toLowerCase() === emailLower
+  );
+  const userConflict = users.find(
+    (u) => u.id !== existing.userId && u.email.trim().toLowerCase() === emailLower
+  );
+  if (mgrConflict || userConflict) {
+    return { success: false, error: 'এই জিমেইলটি ইতিমধ্যেই অন্য একটি অ্যাকাউন্টে ব্যবহৃত হচ্ছে।' };
+  }
+
+  const nextPassword =
+    adminUser.role === 'super_admin' && typeof updates.password === 'string' && updates.password.trim()
+      ? updates.password.trim()
+      : existing.password || (uIndex !== -1 ? users[uIndex].password : undefined);
+
   const updatedManager: ManagerProfile = {
     ...existing,
     ...updates,
+    email: nextEmail,
+    password: nextPassword,
     updatedAt: now,
   };
 
@@ -1793,14 +1918,14 @@ export function adminUpdateManager(
   saveToStorage(STORAGE_KEYS.MANAGERS, managers);
 
   // Sync corresponding user in users list
-  const users = getAllUsers();
-  const uIndex = users.findIndex((u) => u.id === updatedManager.userId || u.email === existing.email);
   let syncedUser: User | undefined;
   if (uIndex !== -1) {
     users[uIndex] = {
       ...users[uIndex],
       name: updatedManager.name,
       email: updatedManager.email,
+      password: nextPassword ?? users[uIndex].password,
+      referralCode: updatedManager.referralCode || users[uIndex].referralCode,
       avatar: updatedManager.photo || users[uIndex].avatar,
       phone: updatedManager.phone ?? users[uIndex].phone,
       telegram: updatedManager.telegram ?? users[uIndex].telegram,
@@ -1840,6 +1965,7 @@ export function deleteManagerProfile(
   adminUser: User,
   reason?: string
 ): { success: boolean; error?: string } {
+  lastLocalUserMutationAt = Date.now();
   const managers = getAllManagers();
   const target = managers.find((m) => m.id === managerId || m.userId === managerId);
   if (!target) {
@@ -1954,12 +2080,24 @@ export function getAllOffers(): Offer[] {
   return loaded;
 }
 
+let inFlightConfigSyncs = 0;
+let lastLocalCatalogMutationAt = 0;
+
 export function saveOffer(offer: Offer, adminUser: User): void {
+  lastLocalCatalogMutationAt = Date.now();
   const sanitizedOffer: Offer = {
     ...offer,
     requiresApplication: true,
     offerUrl: offer.offerUrl ? sanitizeExternalUrl(offer.offerUrl) : offer.offerUrl,
+    updatedAt: new Date().toISOString(),
   };
+  const deletedIds = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_OFFERS, []);
+  if (deletedIds.includes(sanitizedOffer.id)) {
+    saveToStorage(
+      STORAGE_KEYS.DELETED_OFFERS,
+      deletedIds.filter((id) => id !== sanitizedOffer.id)
+    );
+  }
   const offers = getAllOffers();
   const idx = offers.findIndex((o) => o.id === sanitizedOffer.id);
   if (idx !== -1) {
@@ -1993,6 +2131,7 @@ export function saveOffer(offer: Offer, adminUser: User): void {
 }
 
 export function deleteOffer(offerId: string, adminUser: User): void {
+  lastLocalCatalogMutationAt = Date.now();
   // Record permanently in deleted offer IDs so it is never re-seeded
   const deletedIds = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_OFFERS, []);
   if (!deletedIds.includes(offerId)) {
@@ -3359,6 +3498,8 @@ export function saveSmartlink(
   smartlinkData: Partial<Smartlink> & { name: string; vertical: string },
   adminUser: User
 ): { success: boolean; smartlink?: Smartlink; message: string } {
+  lastLocalCatalogMutationAt = Date.now();
+  const nowIso = new Date().toISOString();
   const list = getAllSmartlinks();
   const cleanedExternalUrl = smartlinkData.externalBaseUrl
     ? sanitizeExternalUrl(smartlinkData.externalBaseUrl)
@@ -3373,6 +3514,8 @@ export function saveSmartlink(
         ...smartlinkData,
         requiresApplication: true,
         externalBaseUrl: cleanedExternalUrl,
+        createdAt: list[idx].createdAt,
+        updatedAt: nowIso,
       };
       list[idx] = updated;
     } else {
@@ -3406,12 +3549,21 @@ export function saveSmartlink(
       trackingUrlTemplate: smartlinkData.trackingUrlTemplate || `${origin}/go/${code}?aff={pub_id}&sub1={sub1}&sub2={sub2}`,
       image: smartlinkData.image || 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=600&auto=format&fit=crop&q=80',
       externalBaseUrl: cleanedExternalUrl,
-      createdAt: new Date().toISOString(),
+      createdAt: nowIso,
+      updatedAt: nowIso,
       totalClicks: smartlinkData.totalClicks ?? 0,
       totalConversions: smartlinkData.totalConversions ?? 0,
       totalRevenue: smartlinkData.totalRevenue ?? 0,
     };
     list.unshift(updated);
+  }
+
+  const deletedSlIds = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_SMARTLINKS, []);
+  if (deletedSlIds.includes(updated.id)) {
+    saveToStorage(
+      STORAGE_KEYS.DELETED_SMARTLINKS,
+      deletedSlIds.filter((id) => id !== updated.id)
+    );
   }
 
   saveToStorage(STORAGE_KEYS.SMARTLINKS, list);
@@ -3437,6 +3589,7 @@ export function saveSmartlink(
 }
 
 export function deleteSmartlink(smartlinkId: string, adminUser: User): { success: boolean; message: string } {
+  lastLocalCatalogMutationAt = Date.now();
   const list = getAllSmartlinks();
   const sl = list.find((s) => s.id === smartlinkId);
   if (!sl) return { success: false, message: 'Smartlink not found.' };
@@ -3483,12 +3636,15 @@ export function deleteSmartlink(smartlinkId: string, adminUser: User): { success
 }
 
 const inFlightUserUpserts = new Set<string>();
+const inFlightUserDeletes = new Set<string>();
+let lastLocalUserMutationAt = 0;
 
 export async function upsertUserOnServer(
   user?: User,
   managerProfile?: ManagerProfile
 ): Promise<void> {
   if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
+  lastLocalUserMutationAt = Date.now();
   if (user?.id) inFlightUserUpserts.add(user.id);
   try {
     const res = await fetch('/api/users/upsert', {
@@ -3538,10 +3694,14 @@ export async function loginUserWithServer(
         body: JSON.stringify({ email: cleanEmail, password }),
       });
       const payload = await res.json().catch(() => null);
-      if (res.status === 401) {
+      if (res.status === 401 || res.status === 403) {
         return {
           success: false,
-          error: payload?.error || 'ভুল পাসওয়ার্ড! অনুগ্রহ করে সঠিক পাসওয়ার্ড প্রদান করুন।',
+          error:
+            payload?.error ||
+            (res.status === 403
+              ? 'এখন ওয়েবসাইট আপডেট চলছে, একটু অপেক্ষা করুন। আপডেট সম্পন্ন না হওয়া পর্যন্ত Login বন্ধ রয়েছে।'
+              : 'ভুল পাসওয়ার্ড! অনুগ্রহ করে সঠিক পাসওয়ার্ড প্রদান করুন।'),
         };
       }
       if (res.ok && payload?.success && payload?.user) {
@@ -3574,8 +3734,17 @@ export async function loginUserWithServer(
     if (password !== correctPass) {
       return { success: false, error: 'ভুল অ্যাডমিন পাসওয়ার্ড! সঠিক পাসওয়ার্ড প্রদান করুন।' };
     }
-  } else if (existing.password && password !== existing.password) {
-    return { success: false, error: 'ভুল পাসওয়ার্ড! অনুগ্রহ করে সঠিক পাসওয়ার্ড প্রদান করুন।' };
+  } else {
+    if (getPlatformSettings().maintenanceMode) {
+      return {
+        success: false,
+        error:
+          'এখন ওয়েবসাইট আপডেট চলছে, একটু অপেক্ষা করুন। আপডেট সম্পন্ন না হওয়া পর্যন্ত Login বন্ধ রয়েছে। আমাদের সাথে থাকার জন্য ধন্যবাদ।',
+      };
+    }
+    if (!existing.password || password !== existing.password) {
+      return { success: false, error: 'ভুল পাসওয়ার্ড! অনুগ্রহ করে সঠিক পাসওয়ার্ড প্রদান করুন।' };
+    }
   }
 
   setCurrentUserId(existing.id);
@@ -3592,6 +3761,9 @@ export async function deleteUserOnServer(payload: {
   managerId?: string;
 }): Promise<void> {
   if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
+  lastLocalUserMutationAt = Date.now();
+  const deleteKey = payload.userId || payload.managerId || payload.email || 'pending';
+  inFlightUserDeletes.add(deleteKey);
   try {
     await fetch('/api/users/delete', {
       method: 'POST',
@@ -3600,11 +3772,14 @@ export async function deleteUserOnServer(payload: {
     });
   } catch {
     // Ignore offline / transient network failures
+  } finally {
+    inFlightUserDeletes.delete(deleteKey);
   }
 }
 
 export async function syncConfigToServer(): Promise<void> {
   if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
+  inFlightConfigSyncs += 1;
   try {
     const authUser = getAuthenticatedUser();
     const isAdminSync = authUser?.role === 'super_admin';
@@ -3617,6 +3792,8 @@ export async function syncConfigToServer(): Promise<void> {
     const managers = getAllManagers();
     const deletedUsers = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_USERS, []);
     const deletedManagers = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_MANAGERS, []);
+    const deletedOffers = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_OFFERS, []);
+    const deletedSmartlinks = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_SMARTLINKS, []);
 
     await fetch('/api/sync/config', {
       method: 'POST',
@@ -3629,6 +3806,8 @@ export async function syncConfigToServer(): Promise<void> {
         managers,
         deletedUsers,
         deletedManagers,
+        deletedOffers,
+        deletedSmartlinks,
         registrationMode: settings.registrationMode,
         autoDailyMidnightReset: settings.autoDailyMidnightReset !== false,
         platformSettings: settings,
@@ -3636,6 +3815,8 @@ export async function syncConfigToServer(): Promise<void> {
     });
   } catch {
     // Ignore offline / transient network failures
+  } finally {
+    inFlightConfigSyncs = Math.max(0, inFlightConfigSyncs - 1);
   }
 }
 
@@ -3643,6 +3824,7 @@ export async function pullServerEvents(): Promise<void> {
   if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
   try {
     checkDailyResetAsiaDhaka();
+    const pullStartedAt = Date.now();
     const res = await fetch('/api/sync/events');
     if (!res.ok) return;
     const payload = await res.json();
@@ -3652,6 +3834,8 @@ export async function pullServerEvents(): Promise<void> {
     const serverManagers: ManagerProfile[] = Array.isArray(payload.managers) ? payload.managers : [];
     const serverDeletedUsers: string[] = Array.isArray(payload.deletedUsers) ? payload.deletedUsers : [];
     const serverDeletedManagers: string[] = Array.isArray(payload.deletedManagers) ? payload.deletedManagers : [];
+    const serverDeletedOffers: string[] = Array.isArray(payload.deletedOffers) ? payload.deletedOffers : [];
+    const serverDeletedSmartlinks: string[] = Array.isArray(payload.deletedSmartlinks) ? payload.deletedSmartlinks : [];
     const serverOffers: Offer[] | undefined = Array.isArray(payload.offers) ? payload.offers : undefined;
     const serverSmartlinks: Smartlink[] | undefined = Array.isArray(payload.smartlinks) ? payload.smartlinks : undefined;
     const serverClicks: TrackingClick[] = Array.isArray(payload.clicks) ? payload.clicks : [];
@@ -3659,21 +3843,25 @@ export async function pullServerEvents(): Promise<void> {
 
     let changed = false;
 
-    // 0a. Sync deleted users & managers lists with server truth
-    const serverDeletedUserSet = new Set(serverDeletedUsers.map((x) => String(x)));
-    const serverDeletedMgrSet = new Set(serverDeletedManagers.map((x) => String(x)));
+    // 0a. Sync deleted users & managers lists with server truth (case-insensitive)
+    const serverDeletedUserSet = new Set(serverDeletedUsers.map((x) => String(x).toLowerCase()));
+    const serverDeletedMgrSet = new Set(serverDeletedManagers.map((x) => String(x).toLowerCase()));
 
-    let localDeletedUsers = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_USERS, []);
+    let localDeletedUsers = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_USERS, []).map((d) =>
+      String(d).toLowerCase()
+    );
     const activeServerUserKeys = new Set<string>();
     serverUsers.forEach((su) => {
-      if (su.id && !serverDeletedUserSet.has(su.id)) activeServerUserKeys.add(su.id);
-      const em = (su.email || '').toLowerCase();
+      if (su.id && !serverDeletedUserSet.has(su.id.toLowerCase())) {
+        activeServerUserKeys.add(su.id.toLowerCase());
+      }
+      const em = (su.email || '').trim().toLowerCase();
       if (em && !serverDeletedUserSet.has(em)) activeServerUserKeys.add(em);
     });
     const cleanedDeletedUsers = Array.from(
       new Set([
         ...localDeletedUsers.filter((d) => !activeServerUserKeys.has(d)),
-        ...serverDeletedUsers,
+        ...serverDeletedUsers.map((x) => String(x).toLowerCase()),
       ])
     );
     if (JSON.stringify(cleanedDeletedUsers) !== JSON.stringify(localDeletedUsers)) {
@@ -3682,18 +3870,24 @@ export async function pullServerEvents(): Promise<void> {
       changed = true;
     }
 
-    let localDeletedMgrs = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_MANAGERS, []);
+    let localDeletedMgrs = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_MANAGERS, []).map((d) =>
+      String(d).toLowerCase()
+    );
     const activeServerMgrKeys = new Set<string>();
     serverManagers.forEach((sm) => {
-      if (sm.id && !serverDeletedMgrSet.has(sm.id)) activeServerMgrKeys.add(sm.id);
-      if (sm.userId && !serverDeletedMgrSet.has(sm.userId)) activeServerMgrKeys.add(sm.userId);
-      const em = (sm.email || '').toLowerCase();
+      if (sm.id && !serverDeletedMgrSet.has(sm.id.toLowerCase())) {
+        activeServerMgrKeys.add(sm.id.toLowerCase());
+      }
+      if (sm.userId && !serverDeletedMgrSet.has(sm.userId.toLowerCase())) {
+        activeServerMgrKeys.add(sm.userId.toLowerCase());
+      }
+      const em = (sm.email || '').trim().toLowerCase();
       if (em && !serverDeletedMgrSet.has(em)) activeServerMgrKeys.add(em);
     });
     const cleanedDeletedMgrs = Array.from(
       new Set([
         ...localDeletedMgrs.filter((d) => !activeServerMgrKeys.has(d)),
-        ...serverDeletedManagers,
+        ...serverDeletedManagers.map((x) => String(x).toLowerCase()),
       ])
     );
     if (JSON.stringify(cleanedDeletedMgrs) !== JSON.stringify(localDeletedMgrs)) {
@@ -3704,108 +3898,211 @@ export async function pullServerEvents(): Promise<void> {
 
     const deletedUserSet = new Set(localDeletedUsers);
     const deletedMgrSet = new Set(localDeletedMgrs);
+    const canReconcileUsers =
+      inFlightUserUpserts.size === 0 &&
+      inFlightUserDeletes.size === 0 &&
+      lastLocalUserMutationAt <= pullStartedAt;
 
-    // 0b. Merge server users into local browser store
+    // 0b. Reconcile local users with authoritative server users so all Chrome browsers show exact same count
     let localUsers = getAllUsers();
     let usersModified = false;
 
-    const nonDeletedUsers = localUsers.filter(
-      (u) => !deletedUserSet.has(u.id) && !deletedUserSet.has((u.email || '').toLowerCase())
-    );
+    const nonDeletedUsers = localUsers.filter((u) => {
+      const isAdmin = u.id === 'user_admin' || u.role === 'super_admin';
+      if (isAdmin) return true;
+      return (
+        !deletedUserSet.has(String(u.id).toLowerCase()) &&
+        !deletedUserSet.has((u.email || '').trim().toLowerCase())
+      );
+    });
     if (nonDeletedUsers.length !== localUsers.length) {
       localUsers = nonDeletedUsers;
       usersModified = true;
     }
 
-    serverUsers.forEach((su) => {
-      if (!su?.id || !su?.email) return;
-      const emailKey = su.email.toLowerCase();
-      if (deletedUserSet.has(su.id) || deletedUserSet.has(emailKey)) return;
+    if (canReconcileUsers && serverUsers.length > 0) {
+      const reconciledById = new Map<string, User>();
+      const reconciledByEmail = new Map<string, User>();
 
-      const idx = localUsers.findIndex(
-        (u) => u.id === su.id || u.email.toLowerCase() === emailKey
-      );
-      if (idx === -1) {
-        localUsers.push(su);
-        usersModified = true;
-      } else {
-        const lu = localUsers[idx];
-        if (inFlightUserUpserts.has(lu.id) || inFlightUserUpserts.has(su.id)) {
+      serverUsers.forEach((su) => {
+        if (!su?.id || !su?.email) return;
+        const emailKey = su.email.trim().toLowerCase();
+        const isSuperAdmin = su.id === 'user_admin' || su.role === 'super_admin';
+        if (!isSuperAdmin && (deletedUserSet.has(su.id.toLowerCase()) || deletedUserSet.has(emailKey))) {
           return;
         }
-        const serverTs = su.updatedAt ? Date.parse(su.updatedAt) : 0;
-        const localTs = lu.updatedAt ? Date.parse(lu.updatedAt) : 0;
-        const isSuperAdmin = lu.id === 'user_admin' || lu.role === 'super_admin';
-        const statusDiffers = su.status !== lu.status || su.role !== lu.role;
-        const profileDiffers = (su.avatar || '') !== (lu.avatar || '') || (su.name || '') !== (lu.name || '');
-        if (serverTs > localTs || statusDiffers || (isSuperAdmin && profileDiffers && serverTs >= localTs)) {
-          localUsers[idx] = isSuperAdmin
-            ? {
-                ...lu,
-                ...su,
-                id: 'user_admin',
-                role: 'super_admin',
-                name: su.name || lu.name || 'MD Azizul Pramanik',
-                email: 'clickdealeradmin@gmail.com',
-                avatar:
-                  su.avatar ||
-                  lu.avatar ||
-                  INITIAL_PLATFORM_SETTINGS.adminProfile.photo,
-                password: su.password || lu.password || 'Clickdealeradmin@#7080',
-              }
-            : { ...lu, ...su };
-          usersModified = true;
+        const lu = localUsers.find(
+          (u) => u.id === su.id || u.email.trim().toLowerCase() === emailKey
+        );
+        const mergedUser: User = isSuperAdmin
+          ? {
+              ...(lu || INITIAL_USERS[0]),
+              ...su,
+              id: 'user_admin',
+              role: 'super_admin',
+              name: su.name || lu?.name || 'MD Azizul Pramanik',
+              email: 'clickdealeradmin@gmail.com',
+              avatar:
+                su.avatar ||
+                lu?.avatar ||
+                INITIAL_PLATFORM_SETTINGS.adminProfile.photo,
+              password: su.password || lu?.password || 'Clickdealeradmin@#7080',
+            }
+          : lu
+          ? (() => {
+              const serverTs = su.updatedAt ? Date.parse(su.updatedAt) : 0;
+              const localTs = lu.updatedAt ? Date.parse(lu.updatedAt) : 0;
+              return serverTs >= localTs ? { ...lu, ...su } : { ...su, ...lu };
+            })()
+          : su;
+
+        const canonicalKey = isSuperAdmin ? 'user_admin' : mergedUser.id;
+        if (!reconciledById.has(canonicalKey) && !reconciledByEmail.has(emailKey)) {
+          reconciledById.set(canonicalKey, mergedUser);
+          reconciledByEmail.set(emailKey, mergedUser);
         }
+      });
+
+      const nextUsers = Array.from(reconciledById.values());
+      if (JSON.stringify(nextUsers) !== JSON.stringify(localUsers)) {
+        localUsers = nextUsers;
+        usersModified = true;
       }
-    });
+    } else {
+      serverUsers.forEach((su) => {
+        if (!su?.id || !su?.email) return;
+        const emailKey = su.email.trim().toLowerCase();
+        if (deletedUserSet.has(su.id.toLowerCase()) || deletedUserSet.has(emailKey)) return;
+
+        const idx = localUsers.findIndex(
+          (u) => u.id === su.id || u.email.trim().toLowerCase() === emailKey
+        );
+        if (idx === -1) {
+          localUsers.push(su);
+          usersModified = true;
+        } else {
+          const lu = localUsers[idx];
+          if (inFlightUserUpserts.has(lu.id) || inFlightUserUpserts.has(su.id)) {
+            return;
+          }
+          const serverTs = su.updatedAt ? Date.parse(su.updatedAt) : 0;
+          const localTs = lu.updatedAt ? Date.parse(lu.updatedAt) : 0;
+          const isSuperAdmin = lu.id === 'user_admin' || lu.role === 'super_admin';
+          const statusDiffers = su.status !== lu.status || su.role !== lu.role;
+          const credDiffers = su.email !== lu.email || su.password !== lu.password;
+          const profileDiffers = (su.avatar || '') !== (lu.avatar || '') || (su.name || '') !== (lu.name || '');
+          if (
+            serverTs > localTs ||
+            statusDiffers ||
+            (credDiffers && serverTs >= localTs) ||
+            (isSuperAdmin && profileDiffers && serverTs >= localTs)
+          ) {
+            localUsers[idx] = isSuperAdmin
+              ? {
+                  ...lu,
+                  ...su,
+                  id: 'user_admin',
+                  role: 'super_admin',
+                  name: su.name || lu.name || 'MD Azizul Pramanik',
+                  email: 'clickdealeradmin@gmail.com',
+                  avatar:
+                    su.avatar ||
+                    lu.avatar ||
+                    INITIAL_PLATFORM_SETTINGS.adminProfile.photo,
+                  password: su.password || lu.password || 'Clickdealeradmin@#7080',
+                }
+              : { ...lu, ...su };
+            usersModified = true;
+          }
+        }
+      });
+    }
 
     if (usersModified) {
       saveToStorage(STORAGE_KEYS.USERS, localUsers);
       changed = true;
     }
 
-    // 0c. Merge server managers into local browser store
+    // 0c. Reconcile server managers with local browser store
     let localManagers = getAllManagers();
     let managersModified = false;
     const origin = getAppOrigin();
 
     const nonDeletedMgrs = localManagers.filter(
       (m) =>
-        !deletedMgrSet.has(m.id) &&
-        !deletedMgrSet.has(m.userId) &&
-        !(m.email && deletedMgrSet.has(m.email.toLowerCase()))
+        !deletedMgrSet.has(String(m.id).toLowerCase()) &&
+        !deletedMgrSet.has(String(m.userId || '').toLowerCase()) &&
+        !(m.email && deletedMgrSet.has(m.email.trim().toLowerCase()))
     );
     if (nonDeletedMgrs.length !== localManagers.length) {
       localManagers = nonDeletedMgrs;
       managersModified = true;
     }
 
-    serverManagers.forEach((sm) => {
-      if (!sm?.id || !sm?.userId) return;
-      const emailKey = (sm.email || '').toLowerCase();
-      if (deletedMgrSet.has(sm.id) || deletedMgrSet.has(sm.userId) || (emailKey && deletedMgrSet.has(emailKey))) {
-        return;
-      }
-
-      const normalizedReferralUrl = sm.referralCode ? `${origin}/?ref=${sm.referralCode}` : sm.referralUrl;
-      const normalizedSm: ManagerProfile = { ...sm, referralUrl: normalizedReferralUrl };
-
-      const idx = localManagers.findIndex(
-        (m) => m.userId === sm.userId || m.id === sm.id || (emailKey && (m.email || '').toLowerCase() === emailKey)
-      );
-      if (idx === -1) {
-        localManagers.push(normalizedSm);
-        managersModified = true;
-      } else {
-        const lm = localManagers[idx];
-        const serverTs = sm.updatedAt ? Date.parse(sm.updatedAt) : 0;
-        const localTs = lm.updatedAt ? Date.parse(lm.updatedAt) : 0;
-        if (serverTs > localTs) {
-          localManagers[idx] = { ...lm, ...normalizedSm };
-          managersModified = true;
+    if (canReconcileUsers && serverUsers.length > 0) {
+      const reconciledMgrsByKey = new Map<string, ManagerProfile>();
+      serverManagers.forEach((sm) => {
+        if (!sm?.id || !sm?.userId) return;
+        const emailKey = (sm.email || '').trim().toLowerCase();
+        if (
+          deletedMgrSet.has(sm.id.toLowerCase()) ||
+          deletedMgrSet.has(sm.userId.toLowerCase()) ||
+          (emailKey && deletedMgrSet.has(emailKey))
+        ) {
+          return;
         }
+        const normalizedReferralUrl = sm.referralCode ? `${origin}/?ref=${sm.referralCode}` : sm.referralUrl;
+        const lm = localManagers.find(
+          (m) =>
+            m.userId === sm.userId ||
+            m.id === sm.id ||
+            (emailKey && (m.email || '').trim().toLowerCase() === emailKey)
+        );
+        const serverTs = sm.updatedAt ? Date.parse(sm.updatedAt) : 0;
+        const localTs = lm?.updatedAt ? Date.parse(lm.updatedAt) : 0;
+        const mergedMgr: ManagerProfile =
+          lm && localTs > serverTs
+            ? { ...sm, ...lm, referralUrl: normalizedReferralUrl }
+            : { ...(lm || {}), ...sm, referralUrl: normalizedReferralUrl };
+        reconciledMgrsByKey.set(mergedMgr.userId || mergedMgr.id, mergedMgr);
+      });
+      const nextMgrs = Array.from(reconciledMgrsByKey.values());
+      if (JSON.stringify(nextMgrs) !== JSON.stringify(localManagers)) {
+        localManagers = nextMgrs;
+        managersModified = true;
       }
-    });
+    } else {
+      serverManagers.forEach((sm) => {
+        if (!sm?.id || !sm?.userId) return;
+        const emailKey = (sm.email || '').trim().toLowerCase();
+        if (
+          deletedMgrSet.has(sm.id.toLowerCase()) ||
+          deletedMgrSet.has(sm.userId.toLowerCase()) ||
+          (emailKey && deletedMgrSet.has(emailKey))
+        ) {
+          return;
+        }
+
+        const normalizedReferralUrl = sm.referralCode ? `${origin}/?ref=${sm.referralCode}` : sm.referralUrl;
+        const normalizedSm: ManagerProfile = { ...sm, referralUrl: normalizedReferralUrl };
+
+        const idx = localManagers.findIndex(
+          (m) => m.userId === sm.userId || m.id === sm.id || (emailKey && (m.email || '').toLowerCase() === emailKey)
+        );
+        if (idx === -1) {
+          localManagers.push(normalizedSm);
+          managersModified = true;
+        } else {
+          const lm = localManagers[idx];
+          const serverTs = sm.updatedAt ? Date.parse(sm.updatedAt) : 0;
+          const localTs = lm.updatedAt ? Date.parse(lm.updatedAt) : 0;
+          if (serverTs > localTs) {
+            localManagers[idx] = { ...lm, ...normalizedSm };
+            managersModified = true;
+          }
+        }
+      });
+    }
 
     // Keep assignedPublisherCount accurate against merged users
     const refreshedUsers = usersModified ? localUsers : getAllUsers();
@@ -3893,18 +4190,97 @@ export async function pullServerEvents(): Promise<void> {
       }
     }
 
-    if (payload.hasAdminSyncedCatalog && authUser?.role !== 'super_admin') {
-      if (serverOffers) {
+    const canSyncCatalog = inFlightConfigSyncs === 0 && lastLocalCatalogMutationAt <= pullStartedAt;
+    if (canSyncCatalog) {
+      const localDeletedOffers = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_OFFERS, []);
+      const mergedDeletedOffers = Array.from(new Set([...localDeletedOffers, ...serverDeletedOffers]));
+      if (JSON.stringify(mergedDeletedOffers) !== JSON.stringify(localDeletedOffers)) {
+        saveToStorage(STORAGE_KEYS.DELETED_OFFERS, mergedDeletedOffers);
+        changed = true;
+      }
+      const deletedOfferSet = new Set(mergedDeletedOffers);
+
+      const localDeletedSmartlinks = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_SMARTLINKS, []);
+      const mergedDeletedSmartlinks = Array.from(new Set([...localDeletedSmartlinks, ...serverDeletedSmartlinks]));
+      if (JSON.stringify(mergedDeletedSmartlinks) !== JSON.stringify(localDeletedSmartlinks)) {
+        saveToStorage(STORAGE_KEYS.DELETED_SMARTLINKS, mergedDeletedSmartlinks);
+        changed = true;
+      }
+      const deletedSmartlinkSet = new Set(mergedDeletedSmartlinks);
+
+      const mergeCatalogItems = <T extends { id: string; updatedAt?: string; createdAt?: string }>(
+        localList: T[],
+        serverList: T[],
+        deletedSet: Set<string>,
+        preferServerDirectly: boolean
+      ): T[] => {
+        const cleanServer = serverList.filter((item) => item?.id && !deletedSet.has(item.id));
+        if (preferServerDirectly) {
+          return cleanServer;
+        }
+        const map = new Map<string, T>();
+        localList.forEach((item) => {
+          if (!item?.id || deletedSet.has(item.id)) return;
+          map.set(item.id, item);
+        });
+        cleanServer.forEach((sItem) => {
+          const existing = map.get(sItem.id);
+          if (!existing) {
+            map.set(sItem.id, sItem);
+          } else {
+            const existingTs = existing.updatedAt
+              ? Date.parse(existing.updatedAt)
+              : existing.createdAt
+              ? Date.parse(existing.createdAt)
+              : 0;
+            const serverTs = sItem.updatedAt
+              ? Date.parse(sItem.updatedAt)
+              : sItem.createdAt
+              ? Date.parse(sItem.createdAt)
+              : 0;
+            if (serverTs >= existingTs) {
+              map.set(sItem.id, { ...existing, ...sItem });
+            }
+          }
+        });
+        return Array.from(map.values());
+      };
+
+      const isNonAdminUser = authUser?.role !== 'super_admin';
+
+      if (payload.hasAdminSyncedCatalog && serverOffers) {
         const localOffers = getAllOffers();
-        if (JSON.stringify(localOffers) !== JSON.stringify(serverOffers)) {
-          saveToStorage(STORAGE_KEYS.OFFERS, serverOffers);
+        const nextOffers = mergeCatalogItems(localOffers, serverOffers, deletedOfferSet, isNonAdminUser);
+        if (JSON.stringify(localOffers) !== JSON.stringify(nextOffers)) {
+          saveToStorage(STORAGE_KEYS.OFFERS, nextOffers);
+          changed = true;
+        }
+      } else if (deletedOfferSet.size > 0) {
+        const localOffers = getAllOffers();
+        const filteredOffers = localOffers.filter((o) => !deletedOfferSet.has(o.id));
+        if (filteredOffers.length !== localOffers.length) {
+          saveToStorage(STORAGE_KEYS.OFFERS, filteredOffers);
           changed = true;
         }
       }
-      if (serverSmartlinks) {
+
+      if (payload.hasAdminSyncedCatalog && serverSmartlinks) {
         const localSmartlinks = getAllSmartlinks();
-        if (JSON.stringify(localSmartlinks) !== JSON.stringify(serverSmartlinks)) {
-          saveToStorage(STORAGE_KEYS.SMARTLINKS, serverSmartlinks);
+        const nextSmartlinks = mergeCatalogItems(
+          localSmartlinks,
+          serverSmartlinks,
+          deletedSmartlinkSet,
+          isNonAdminUser
+        );
+        if (JSON.stringify(localSmartlinks) !== JSON.stringify(nextSmartlinks)) {
+          saveToStorage(STORAGE_KEYS.SMARTLINKS, nextSmartlinks);
+          changed = true;
+        }
+      } else if (deletedSmartlinkSet.size > 0) {
+        const localSmartlinks = getAllSmartlinks();
+        const filteredSmartlinks = localSmartlinks.filter((s) => !deletedSmartlinkSet.has(s.id));
+        if (filteredSmartlinks.length !== localSmartlinks.length) {
+          saveToStorage(STORAGE_KEYS.SMARTLINKS, filteredSmartlinks);
           changed = true;
         }
       }

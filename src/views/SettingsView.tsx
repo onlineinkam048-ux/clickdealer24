@@ -29,7 +29,16 @@ import {
   Plus,
   Clock,
   Wrench,
+  LogIn,
+  LogOut,
+  RefreshCw,
+  Database,
+  UploadCloud,
+  Download,
+  ShieldCheck,
 } from 'lucide-react';
+import { FIREBASE_APP_INFO } from '../firebase';
+import { useFirebase } from '../contexts/FirebaseContext';
 import { User, PlatformSettings, ManagerProfile } from '../types';
 import {
   getPlatformSettings,
@@ -82,6 +91,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser: initial
   const [convTypeNotice, setConvTypeNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const brandLogoFileRef = useRef<HTMLInputElement>(null);
+  const {
+    firebaseUser,
+    authReady,
+    isAdminEmail,
+    isConnected,
+    isSyncing,
+    lastSyncedAt,
+    lastSyncSummary,
+    syncError,
+    signInWithGoogle,
+    signOutFirebase,
+    backupNow,
+    restoreNow,
+    clearSyncError,
+  } = useFirebase();
+  const [firebaseNotice, setFirebaseNotice] = useState<string | null>(null);
 
   React.useEffect(() => {
     const unsub = subscribeToStore(() => {
@@ -971,7 +996,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser: initial
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-300 leading-relaxed">
-                  টিক চিহ্ন দিলে ম্যানেজার ও ইউজারদের অ্যাকাউন্টে “এখন ওয়েবসাইট আপডেট চলছে, একটু অপেক্ষা করুন...” বার্তা দেখাবে। টিক চিহ্ন তুলে দিলে সবার ড্যাশবোর্ড আবার ওপেন হয়ে যাবে।
+                  টিক চিহ্ন দিলে কেউ Register বা Login করতে পারবে না এবং ম্যানেজার ও ইউজারদের অ্যাকাউন্টে “এখন ওয়েবসাইট আপডেট চলছে, একটু অপেক্ষা করুন...” বার্তা দেখাবে। টিক চিহ্ন তুলে দিলে সবার ড্যাশবোর্ড আবার ওপেন হয়ে যাবে।
                 </p>
               </div>
               <label className="flex items-center space-x-2.5 px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-700 cursor-pointer shrink-0 select-none hover:border-indigo-500/50 transition-colors">
@@ -1215,34 +1240,205 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser: initial
         </form>
       )}
 
-      {/* TAB 3: Firebase Cloud Architecture */}
+      {/* TAB 3: Firebase Cloud Database & Sync */}
       {activeTab === 'firebase' && isSuperAdmin && (
         <div className="space-y-4">
-          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-3">
-            <div className="flex items-center space-x-2 pb-3 border-b border-slate-800">
-              <Cloud className="w-4 h-4 text-amber-400" />
-              <h3 className="text-xs font-bold text-white uppercase tracking-wider">
-                Cloud Firestore & Firebase Authentication Architecture
-              </h3>
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
+              <div className="flex items-center space-x-2">
+                <Database className="w-4 h-4 text-amber-400" />
+                <h3 className="text-xs font-bold text-white uppercase tracking-wider">
+                  Cloud Firestore Database & Auto-Sync
+                </h3>
+              </div>
+
+              {authReady && (
+                <div className="flex items-center space-x-2">
+                  {firebaseUser ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFirebaseNotice(null);
+                        void signOutFirebase();
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center space-x-1.5 transition"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>Sign Out ({firebaseUser.email})</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFirebaseNotice(null);
+                        void signInWithGoogle();
+                      }}
+                      className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center space-x-1.5 transition shadow-lg shadow-indigo-600/30"
+                    >
+                      <LogIn className="w-3.5 h-3.5" />
+                      <span>Google দিয়ে সাইন ইন করুন</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
-            <p className="text-xs text-slate-300 leading-relaxed">
-              The project is pre-configured with full Firestore Security Rules, Cloud Functions, and least-privilege role boundaries. In the browser, a zero-latency reactive storage engine is operating with seed records. When ready to connect your production Firebase project credentials, simply provision via the Google Cloud / Firebase console.
-            </p>
+            {syncError && (
+              <div className="p-3 rounded-xl bg-rose-950/70 border border-rose-500/40 text-xs text-rose-200 flex items-start justify-between gap-2">
+                <div className="flex items-start space-x-2">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <span>{syncError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={clearSyncError}
+                  className="text-[11px] text-rose-300 hover:text-white underline shrink-0"
+                >
+                  বন্ধ করুন
+                </button>
+              </div>
+            )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs mt-3">
+            {firebaseNotice && (
+              <div className="p-3 rounded-xl bg-emerald-950/70 border border-emerald-500/40 text-xs text-emerald-200 flex items-center space-x-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>{firebaseNotice}</span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block">Security Rules</span>
-                <p className="text-emerald-400 font-mono text-[11px] mt-1 font-semibold">
-                  ✓ firestore.rules configured (RBAC Least Privilege)
+                <span className="text-[10px] uppercase font-bold text-slate-400 block">Project ID</span>
+                <p className="text-slate-200 font-mono text-[11px] mt-1 break-all">
+                  {FIREBASE_APP_INFO.projectId}
                 </p>
               </div>
               <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block">S2S Postback</span>
-                <p className="text-purple-400 font-mono text-[11px] mt-1 font-semibold">
-                  ✓ Idempotency protected with TrxID check
+                <span className="text-[10px] uppercase font-bold text-slate-400 block">Firestore Database</span>
+                <p className="text-indigo-300 font-mono text-[11px] mt-1 break-all">
+                  {FIREBASE_APP_INFO.databaseId}
                 </p>
               </div>
+              <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
+                <span className="text-[10px] uppercase font-bold text-slate-400 block">Sync Account Status</span>
+                <p
+                  className={`font-semibold text-[11px] mt-1 ${
+                    firebaseUser && isAdminEmail
+                      ? 'text-emerald-400'
+                      : firebaseUser
+                      ? 'text-amber-400'
+                      : 'text-slate-400'
+                  }`}
+                >
+                  {firebaseUser && isAdminEmail
+                    ? `সংযুক্ত (${firebaseUser.email})`
+                    : firebaseUser
+                    ? `ভিন্ন ইমেইল (${firebaseUser.email}) — অ্যাডমিন ইমেইল নয়`
+                    : isConnected
+                    ? 'সাইন ইন করা নেই'
+                    : 'অফলাইন / কনফিগারেশন ত্রুটি'}
+                </p>
+              </div>
+            </div>
+
+            {firebaseUser && !isAdminEmail && (
+              <div className="p-3.5 rounded-xl bg-amber-950/50 border border-amber-500/40 text-xs text-amber-200 leading-relaxed">
+                বর্তমানে আপনি <span className="font-mono font-semibold">{firebaseUser.email}</span> দিয়ে সাইন ইন করেছেন। ক্লাউড ডেটাবেজ সিঙ্ক করার জন্য অনুগ্রহ করে Sign Out করে আপনার অ্যাডমিন Google অ্যাকাউন্ট (<span className="font-mono">onlineinkam048@gmail.com</span> অথবা <span className="font-mono">clickdealeradmin@gmail.com</span>) দিয়ে সাইন ইন করুন।
+              </div>
+            )}
+
+            {firebaseUser && isAdminEmail && (
+              <div className="p-4 rounded-xl bg-slate-950/80 border border-slate-800 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center space-x-2 text-xs font-semibold text-emerald-400">
+                      <ShieldCheck className="w-4 h-4" />
+                      <span>অটো-সিঙ্ক চালু আছে (সকল পরিবর্তন স্বয়ংক্রিয়ভাবে Firestore-এ সেভ হয়)</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-1">
+                      {lastSyncedAt
+                        ? `সর্বশেষ সিঙ্ক: ${new Date(lastSyncedAt).toLocaleString()}`
+                        : 'যেকোনো পরিবর্তন ২.৫ সেকেন্ডের মধ্যে স্বয়ংক্রিয়ভাবে ব্যাকআপ হবে।'}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isSyncing}
+                      onClick={() => {
+                        setFirebaseNotice(null);
+                        void backupNow(true).then((res) => {
+                          if (res) {
+                            setFirebaseNotice(
+                              `সফলভাবে ক্লাউডে ব্যাকআপ হয়েছে (আপডেট: ${res.pushedDocs} ডকুমেন্ট, মুছে ফেলা: ${res.deletedDocs})।`
+                            );
+                          }
+                        });
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center space-x-1.5 transition"
+                    >
+                      {isSyncing ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <UploadCloud className="w-3.5 h-3.5" />
+                      )}
+                      <span>এখনই ক্লাউডে সেভ করুন</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isSyncing}
+                      onClick={() => {
+                        setFirebaseNotice(null);
+                        void restoreNow(true).then((res) => {
+                          if (res) {
+                            setFirebaseNotice(
+                              res.pulledDocs > 0
+                                ? `ক্লাউড থেকে সফলভাবে ${res.pulledDocs}টি রেকর্ড রিস্টোর করা হয়েছে এবং সার্ভারে সিঙ্ক হয়েছে।`
+                                : 'ক্লাউডে এখনো কোনো সংরক্ষিত ডেটা নেই।'
+                            );
+                          }
+                        });
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center space-x-1.5 transition"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>ক্লাউড থেকে রিস্টোর করুন</span>
+                    </button>
+                  </div>
+                </div>
+
+                {lastSyncSummary && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-800/80 text-[11px]">
+                    <div className="p-2 rounded-lg bg-slate-900 text-slate-300">
+                      Users: <span className="font-bold text-white">{lastSyncSummary.collections.users}</span>
+                    </div>
+                    <div className="p-2 rounded-lg bg-slate-900 text-slate-300">
+                      Managers: <span className="font-bold text-white">{lastSyncSummary.collections.managers}</span>
+                    </div>
+                    <div className="p-2 rounded-lg bg-slate-900 text-slate-300">
+                      Offers: <span className="font-bold text-white">{lastSyncSummary.collections.offers}</span>
+                    </div>
+                    <div className="p-2 rounded-lg bg-slate-900 text-slate-300">
+                      Smartlinks: <span className="font-bold text-white">{lastSyncSummary.collections.smartlinks}</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="p-3.5 bg-slate-950/60 rounded-xl border border-slate-800 text-xs text-slate-300 leading-relaxed space-y-1.5">
+              <p className="font-semibold text-slate-200">গুরুত্বপূর্ণ তথ্য (Render Free & Starter Tier):</p>
+              <p>
+                ১) এই প্রজেক্টে Firebase Firestore Security Rules (`firestore.rules`) ও Google Sign-In সক্রিয় করা হয়েছে।
+              </p>
+              <p>
+                ২) ব্রাউজার থেকে অ্যাডমিন Google অ্যাকাউন্টে সাইন ইন থাকলে সকল ইউজার, ম্যানেজার, অফার, স্মার্টলিঙ্ক, পেমেন্ট, কনভার্সন ও সেটিংস Cloud Firestore-এ স্থায়ীভাবে সংরক্ষিত থাকে এবং Render-এর সার্ভার রিস্টার্ট হলেও রিস্টোর হয়ে যায়।
+              </p>
+              <p className="text-slate-400">
+                ৩) নোট: Google-hosted Starter Tier প্রজেক্টে ব্যাকএন্ড সার্ভার (`server.ts`) থেকে সরাসরি Firebase Admin SDK দিয়ে Firestore-এ লেখা যায় না (এর জন্য নিজস্ব GCP প্রজেক্টে Billing/IAM আপগ্রেড প্রয়োজন)। তাই অ্যাডমিন ব্রাউজার সেশন থেকেই নিরাপদভাবে সকল ডেটা Cloud Firestore-এ সিঙ্ক হয়।
+              </p>
             </div>
           </div>
         </div>

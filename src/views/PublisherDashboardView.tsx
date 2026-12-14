@@ -32,8 +32,6 @@ import {
   subscribeToStore,
   getAppOrigin,
 } from '../lib/storage';
-import { ManagerContactCard } from '../components/ManagerContactCard';
-import { AdminContactCard } from '../components/AdminContactCard';
 import { KeyMetricsGrid } from '../components/KeyMetricsGrid';
 import { PerformanceTrendChart } from '../components/PerformanceTrendChart';
 
@@ -108,21 +106,8 @@ export const PublisherDashboardView: React.FC<PublisherDashboardViewProps> = ({
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
-  const hasAssignedManager = Boolean(
-    liveUser.assignedManagerId || liveUser.referredByManagerId
-  );
-
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
-      {/* Manager-referred publishers see their assigned Manager; Admin-referred / direct publishers see ONLY Admin */}
-      {hasAssignedManager ? (
-        <ManagerContactCard currentUser={liveUser} />
-      ) : (
-        <AdminContactCard currentUser={liveUser} />
-      )}
-
-
-
       {/* REQUIRED PROMINENT TOP CARDS: Total Balance & Paid Balance */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Card 1: Total Balance */}

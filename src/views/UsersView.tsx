@@ -77,9 +77,13 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
 
   // Edit User modal state
   const [editUser, setEditUser] = useState<User | null>(null);
+  const [showEditPassword, setShowEditPassword] = useState(false);
+  const [revealedPasswordIds, setRevealedPasswordIds] = useState<Record<string, boolean>>({});
+  const [copiedCredKey, setCopiedCredKey] = useState<string | null>(null);
   const [editFormData, setEditFormData] = useState<{
     name: string;
     email: string;
+    password: string;
     role: UserRole;
     status: UserStatus;
     phone: string;
@@ -101,6 +105,7 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
   }>({
     name: '',
     email: '',
+    password: '',
     role: 'publisher',
     status: 'active',
     phone: '',
@@ -199,12 +204,21 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
+  const handleCopyCredential = (key: string, value: string) => {
+    if (!value) return;
+    navigator.clipboard.writeText(value);
+    setCopiedCredKey(key);
+    setTimeout(() => setCopiedCredKey(null), 1800);
+  };
+
   // Open Edit User Modal
   const handleOpenEditModal = (user: User) => {
     setEditUser(user);
+    setShowEditPassword(false);
     setEditFormData({
       name: user.name,
       email: user.email,
+      password: user.password || '',
       role: user.role,
       status: user.status,
       phone: user.phone || '',
@@ -231,11 +245,15 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
     e.preventDefault();
     if (!editUser) return;
 
+    const isTargetAdmin = editUser.id === 'user_admin' || editUser.role === 'super_admin';
     const res = adminUpdateUser(
       editUser.id,
       {
         name: editFormData.name.trim(),
-        email: editFormData.email.trim(),
+        email: isTargetAdmin ? editUser.email : editFormData.email.trim(),
+        ...(isSuperAdmin && !isTargetAdmin && editFormData.password.trim()
+          ? { password: editFormData.password.trim() }
+          : {}),
         role: editFormData.role,
         status: editFormData.status,
         phone: editFormData.phone.trim(),
@@ -579,10 +597,74 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
                                 </span>
                               )}
                             </div>
-                            <p className="text-[11px] text-slate-400 truncate">
-                              {u.email}
-                              {u.role === 'publisher' ? ` • Publisher ID: #${u.accountNumber || 100}` : ` • Manager ID: #${u.accountNumber || 100}`}
+                            <div className="flex items-center space-x-1.5 mt-0.5">
+                              <p className="text-[11px] text-slate-400 truncate font-mono">{u.email}</p>
+                              {isSuperAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyCredential(`email_${u.id}`, u.email)}
+                                  className="p-0.5 text-slate-500 hover:text-indigo-300 transition-colors shrink-0"
+                                  title="জিমেইল কপি করুন"
+                                >
+                                  {copiedCredKey === `email_${u.id}` ? (
+                                    <Check className="w-3 h-3 text-emerald-400" />
+                                  ) : (
+                                    <Copy className="w-3 h-3" />
+                                  )}
+                                </button>
+                              )}
+                            </div>
+                            <p className="text-[10px] text-slate-500">
+                              {u.role === 'publisher'
+                                ? `Publisher ID: #${u.accountNumber || 100}`
+                                : u.role === 'manager'
+                                ? `Manager ID: #${u.accountNumber || 100}`
+                                : `Admin ID: #${u.accountNumber || 100}`}
                             </p>
+                            {isSuperAdmin && (
+                              <div className="mt-1 inline-flex items-center space-x-1.5 px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-[10px]">
+                                <Lock className="w-2.5 h-2.5 text-amber-400 shrink-0" />
+                                <span className="text-slate-400">Pass:</span>
+                                {u.password ? (
+                                  <>
+                                    <span className="font-mono text-amber-200 select-all">
+                                      {revealedPasswordIds[u.id] ? u.password : '••••••••'}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setRevealedPasswordIds((prev) => ({
+                                          ...prev,
+                                          [u.id]: !prev[u.id],
+                                        }))
+                                      }
+                                      className="p-0.5 text-slate-400 hover:text-white transition-colors"
+                                      title={revealedPasswordIds[u.id] ? 'লুকান' : 'পাসওয়ার্ড দেখুন'}
+                                    >
+                                      {revealedPasswordIds[u.id] ? (
+                                        <EyeOff className="w-3 h-3" />
+                                      ) : (
+                                        <Eye className="w-3 h-3" />
+                                      )}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleCopyCredential(`pwd_${u.id}`, u.password || '')}
+                                      className="p-0.5 text-slate-400 hover:text-emerald-300 transition-colors"
+                                      title="পাসওয়ার্ড কপি করুন"
+                                    >
+                                      {copiedCredKey === `pwd_${u.id}` ? (
+                                        <Check className="w-3 h-3 text-emerald-400" />
+                                      ) : (
+                                        <Copy className="w-3 h-3" />
+                                      )}
+                                    </button>
+                                  </>
+                                ) : (
+                                  <span className="text-rose-400 font-medium">সেট নেই</span>
+                                )}
+                              </div>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -830,17 +912,49 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
 
                 <div>
                   <label className="text-[11px] font-semibold text-slate-300 block mb-1">
-                    ইমেইল ঠিকানা (Email Address) *
+                    জিমেইল / ইমেইল ঠিকানা (Gmail / Email Address) *
                   </label>
                   <input
                     type="email"
                     required
+                    disabled={editUser.id === 'user_admin' || editUser.role === 'super_admin'}
                     value={editFormData.email}
                     onChange={(e) => setEditFormData({ ...editFormData, email: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-indigo-500 focus:outline-none"
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:border-indigo-500 focus:outline-none disabled:opacity-60 font-mono"
                   />
                 </div>
               </div>
+
+              {isSuperAdmin && (
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-300 block mb-1">
+                    অ্যাকাউন্ট পাসওয়ার্ড (Password)
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showEditPassword ? 'text' : 'password'}
+                      disabled={editUser.id === 'user_admin' || editUser.role === 'super_admin'}
+                      value={editFormData.password}
+                      onChange={(e) => setEditFormData({ ...editFormData, password: e.target.value })}
+                      placeholder="নতুন পাসওয়ার্ড দিন (খালি রাখলে আগেরটি থাকবে)"
+                      className="w-full pl-3 pr-10 py-2 bg-slate-950 border border-slate-700 rounded-xl text-amber-200 focus:border-indigo-500 focus:outline-none disabled:opacity-60 font-mono text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowEditPassword(!showEditPassword)}
+                      className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-200 transition-colors"
+                      title={showEditPassword ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
+                    >
+                      {showEditPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  {(editUser.id === 'user_admin' || editUser.role === 'super_admin') && (
+                    <span className="text-[10px] text-amber-400 mt-1 block">
+                      প্রধান সুপার অ্যাডমিনের লগইন জিমেইল ও পাসওয়ার্ড নিরাপত্তার কারণে পরিবর্তনযোগ্য নয়।
+                    </span>
+                  )}
+                </div>
+              )}
 
               {/* Roles & Status */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

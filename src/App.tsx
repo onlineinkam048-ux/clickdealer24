@@ -108,10 +108,12 @@ export default function App() {
     };
   }, []);
 
-  // When Super Admin logs in, pull latest server users/settings first then ensure catalog/settings are synced
+  // When user logs in, pull latest server users/offers/smartlinks/settings immediately
   useEffect(() => {
     if (currentUser?.role === 'super_admin') {
       void pullServerEvents().then(() => syncConfigToServer());
+    } else if (currentUser?.id) {
+      void pullServerEvents();
     }
   }, [currentUser?.id, currentUser?.role]);
 

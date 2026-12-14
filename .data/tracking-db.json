@@ -87,7 +87,9 @@
     "pub_img_1797068834768@gmail.com"
   ],
   "deletedManagers": [],
-  "hasAdminSyncedCatalog": true,
+  "deletedOffers": [],
+  "deletedSmartlinks": [],
+  "hasAdminSyncedCatalog": false,
   "registrationMode": "manual_approval",
   "platformSettings": {
     "adminProfile": {
@@ -190,6 +192,6 @@
   "messages": [],
   "clicks": [],
   "conversions": [],
-  "lastDailyResetAsiaDhaka": "2026-12-13",
+  "lastDailyResetAsiaDhaka": "2026-12-14",
   "autoDailyMidnightReset": true
 }

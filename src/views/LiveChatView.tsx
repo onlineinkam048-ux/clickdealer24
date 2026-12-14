@@ -69,13 +69,19 @@ export const LiveChatView: React.FC<LiveChatViewProps> = ({
       return allUsers.filter((u) => u.id !== currentUser.id);
     }
     if (currentUser.role === 'publisher') {
-      // Publisher can chat with assigned/referring manager and super admins
-      return allUsers.filter(
-        (u) =>
-          u.id === currentUser.assignedManagerId ||
-          u.id === currentUser.referredByManagerId ||
-          u.role === 'super_admin'
+      const hasManager = Boolean(
+        currentUser.assignedManagerId || currentUser.referredByManagerId
       );
+      if (hasManager) {
+        // Manager-referred publishers are handled solely by their assigned Manager (no Admin visible)
+        return allUsers.filter(
+          (u) =>
+            u.id === currentUser.assignedManagerId ||
+            u.id === currentUser.referredByManagerId
+        );
+      }
+      // Direct / Admin-referred publishers chat directly with Super Admin
+      return allUsers.filter((u) => u.role === 'super_admin');
     }
     if (currentUser.role === 'manager') {
       // Manager can chat with assigned/referred publishers and super admins

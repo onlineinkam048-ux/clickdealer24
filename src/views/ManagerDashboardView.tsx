@@ -32,7 +32,6 @@ import {
   deleteUser,
   subscribeToStore,
 } from '../lib/storage';
-import { AdminContactCard } from '../components/AdminContactCard';
 import { KeyMetricsGrid } from '../components/KeyMetricsGrid';
 import { PerformanceTrendChart } from '../components/PerformanceTrendChart';
 
@@ -174,10 +173,6 @@ export const ManagerDashboardView: React.FC<ManagerDashboardViewProps> = ({
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
-
-      {/* Assigned Network Admin Card (Visible inside Manager account) */}
-      <AdminContactCard currentUser={currentUser} />
-
       {/* 5 Core Performance Metrics — Strictly Manager's Own Account */}
       <KeyMetricsGrid
         totalClicks={totalClicksCount}

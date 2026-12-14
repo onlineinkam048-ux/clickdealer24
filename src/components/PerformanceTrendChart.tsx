@@ -30,7 +30,7 @@ export const PerformanceTrendChart: React.FC<PerformanceTrendChartProps> = ({
   const lineGradId = `chartLineGradient_${safeId}`;
   const glowFilterId = `lineGlow_${safeId}`;
 
-  const [activeMetric, setActiveMetric] = useState<'revenue' | 'conversions' | 'clicks'>('revenue');
+  const [activeMetric, setActiveMetric] = useState<'clicks' | 'conversions' | 'revenue'>('clicks');
   const [hoveredPoint, setHoveredPoint] = useState<TrendDayPoint | null>(null);
 
   const trendData = useMemo(() => {
@@ -152,14 +152,14 @@ export const PerformanceTrendChart: React.FC<PerformanceTrendChartProps> = ({
           <div className="flex items-center space-x-1 bg-slate-800/80 p-1 rounded-xl border border-slate-700/60 text-xs">
             <button
               type="button"
-              onClick={() => setActiveMetric('revenue')}
+              onClick={() => setActiveMetric('clicks')}
               className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
-                activeMetric === 'revenue'
+                activeMetric === 'clicks'
                   ? 'bg-indigo-600 text-white shadow'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              Earnings ($)
+              Clicks
             </button>
             <button
               type="button"
@@ -174,14 +174,14 @@ export const PerformanceTrendChart: React.FC<PerformanceTrendChartProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setActiveMetric('clicks')}
+              onClick={() => setActiveMetric('revenue')}
               className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
-                activeMetric === 'clicks'
+                activeMetric === 'revenue'
                   ? 'bg-indigo-600 text-white shadow'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              Clicks
+              Earning ($)
             </button>
           </div>
 
@@ -316,17 +316,17 @@ export const PerformanceTrendChart: React.FC<PerformanceTrendChartProps> = ({
               <span>{hoveredPoint.dateStr}</span>
             </div>
             <div className="mt-1.5 space-y-0.5 font-mono text-[11px]">
-              <div className="flex justify-between space-x-4 text-emerald-400 font-bold">
-                <span>Revenue:</span>
-                <span>${hoveredPoint.revenue.toFixed(2)} USD</span>
+              <div className="flex justify-between space-x-4 text-indigo-300 font-bold">
+                <span>Clicks:</span>
+                <span>{hoveredPoint.clicks}</span>
               </div>
               <div className="flex justify-between space-x-4 text-slate-300">
                 <span>Conversions:</span>
                 <span>{hoveredPoint.conversions}</span>
               </div>
-              <div className="flex justify-between space-x-4 text-indigo-300">
-                <span>Clicks:</span>
-                <span>{hoveredPoint.clicks}</span>
+              <div className="flex justify-between space-x-4 text-emerald-400 font-bold">
+                <span>Earning ($):</span>
+                <span>${hoveredPoint.revenue.toFixed(2)} USD</span>
               </div>
             </div>
           </div>

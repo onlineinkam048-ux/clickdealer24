@@ -83,7 +83,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [conversions, setConversions] = useState(getAllConversions());
   const [clicks, setClicks] = useState(getAllClicks());
   const [payments, setPayments] = useState(getPaymentRequests());
-  const [activeMetric, setActiveMetric] = useState<'revenue' | 'conversions' | 'clicks'>('revenue');
+  const [activeMetric, setActiveMetric] = useState<'clicks' | 'conversions' | 'revenue'>('clicks');
   const [hoveredPoint, setHoveredPoint] = useState<TrendDayPoint | null>(null);
   const [copiedAdminRef, setCopiedAdminRef] = useState(false);
   const [settings, setSettings] = useState(getPlatformSettings());
@@ -342,7 +342,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               </span>
             </div>
             <p className="text-[11px] text-slate-400 mt-0.5">
-              টিক চিহ্ন দিলে ম্যানেজার ও ইউজারদের একাউন্টে আপডেট চলার নোটিশ দেখাবে; টিক চিহ্ন তুলে দিলে সাথে সাথে ড্যাশবোর্ড ওপেন হবে।
+              টিক চিহ্ন দিলে কেউ Register বা Login করতে পারবে না এবং ম্যানেজার ও ইউজারদের একাউন্টে আপডেট চলার বার্তা দেখাবে; টিক চিহ্ন তুলে দিলে সাথে সাথে সব ওপেন হবে।
             </p>
           </div>
         </div>
@@ -974,20 +974,22 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           </div>
 
           {/* Right Action: Detailed Analytics Link */}
-          <div className="flex items-center space-x-3">
+          <div className="flex flex-wrap items-center gap-3">
             {/* Metric Selector Pills */}
-            <div className="hidden md:flex items-center space-x-1 bg-slate-800/80 p-1 rounded-xl border border-slate-700/60 text-xs">
+            <div className="flex items-center space-x-1 bg-slate-800/80 p-1 rounded-xl border border-slate-700/60 text-xs">
               <button
-                onClick={() => setActiveMetric('revenue')}
+                type="button"
+                onClick={() => setActiveMetric('clicks')}
                 className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
-                  activeMetric === 'revenue'
+                  activeMetric === 'clicks'
                     ? 'bg-indigo-600 text-white shadow'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                Earnings ($)
+                Clicks
               </button>
               <button
+                type="button"
                 onClick={() => setActiveMetric('conversions')}
                 className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
                   activeMetric === 'conversions'
@@ -998,14 +1000,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 Conversions
               </button>
               <button
-                onClick={() => setActiveMetric('clicks')}
+                type="button"
+                onClick={() => setActiveMetric('revenue')}
                 className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
-                  activeMetric === 'clicks'
+                  activeMetric === 'revenue'
                     ? 'bg-indigo-600 text-white shadow'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                Clicks
+                Earning ($)
               </button>
             </div>
 
@@ -1182,17 +1185,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 <span>{hoveredPoint.dateStr}</span>
               </div>
               <div className="mt-1.5 space-y-0.5 font-mono text-[11px]">
-                <div className="flex justify-between space-x-4 text-emerald-400 font-bold">
-                  <span>Revenue:</span>
-                  <span>${hoveredPoint.revenue.toFixed(2)} USD</span>
+                <div className="flex justify-between space-x-4 text-indigo-300 font-bold">
+                  <span>Clicks:</span>
+                  <span>{hoveredPoint.clicks}</span>
                 </div>
                 <div className="flex justify-between space-x-4 text-slate-300">
                   <span>Conversions:</span>
                   <span>{hoveredPoint.conversions}</span>
                 </div>
-                <div className="flex justify-between space-x-4 text-indigo-300">
-                  <span>Clicks:</span>
-                  <span>{hoveredPoint.clicks}</span>
+                <div className="flex justify-between space-x-4 text-emerald-400 font-bold">
+                  <span>Earning ($):</span>
+                  <span>${hoveredPoint.revenue.toFixed(2)} USD</span>
                 </div>
               </div>
             </div>

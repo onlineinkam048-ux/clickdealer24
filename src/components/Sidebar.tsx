@@ -38,11 +38,12 @@ import {
   Zap,
   Terminal,
 } from 'lucide-react';
-import { User, UserRole, PlatformSettings } from '../types';
+import { User, UserRole, PlatformSettings, ManagerProfile } from '../types';
 import {
   getPlatformSettings,
   subscribeToStore,
   getAllUsers,
+  getAllManagers,
   getAllConversions,
   getPaymentRequests,
 } from '../lib/storage';
@@ -77,6 +78,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onStartChatWithAdmin,
 }) => {
   const [settings, setSettings] = useState<PlatformSettings>(getPlatformSettings());
+  const [allUsers, setAllUsers] = useState<User[]>(() => getAllUsers());
+  const [managers, setManagers] = useState<ManagerProfile[]>(() => getAllManagers());
   const [counts, setCounts] = useState({ users: 0, conversions: 0, payments: 0 });
   const [showFullDetails, setShowFullDetails] = useState(false);
   const [copiedEmail, setCopiedEmail] = useState(false);
@@ -87,6 +90,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const syncCounts = () => {
       setSettings(getPlatformSettings());
       const users = getAllUsers();
+      setAllUsers(users);
+      setManagers(getAllManagers());
       const conversions = getAllConversions();
       const payments = getPaymentRequests();
       const isAdmin = currentUser.role === 'super_admin';
@@ -118,6 +123,72 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }, [currentUser.id, currentUser.role]);
 
   const adminProfile = settings.adminProfile;
+  const assignedMgrId =
+    currentUser.role === 'publisher'
+      ? currentUser.referredByManagerId || currentUser.assignedManagerId
+      : undefined;
+  const matchedMgrProfile = assignedMgrId
+    ? managers.find((m) => m.userId === assignedMgrId || m.id === assignedMgrId)
+    : undefined;
+  const matchedMgrUser = assignedMgrId
+    ? allUsers.find(
+        (u) =>
+          u.id === assignedMgrId ||
+          (matchedMgrProfile &&
+            (u.id === matchedMgrProfile.userId ||
+              u.email.toLowerCase() === matchedMgrProfile.email.toLowerCase()))
+      )
+    : undefined;
+  const isManagerAssignedUser = Boolean(assignedMgrId && (matchedMgrProfile || matchedMgrUser));
+
+  const sidebarLeader = isManagerAssignedUser
+    ? {
+        isManagerLeader: true,
+        name: matchedMgrUser?.name || matchedMgrProfile?.name || 'Affiliate Manager',
+        badge: 'নেটওয়ার্ক ম্যানেজার',
+        photo:
+          matchedMgrUser?.avatar ||
+          matchedMgrProfile?.photo ||
+          'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200',
+        isOnline: matchedMgrUser?.isOnline ?? true,
+        email: matchedMgrUser?.email || matchedMgrProfile?.email || '',
+        phone: matchedMgrUser?.phone || matchedMgrProfile?.phone || '',
+        telegram: matchedMgrUser?.telegram || matchedMgrProfile?.telegram || '',
+        telegramUrl: (matchedMgrUser?.telegram || matchedMgrProfile?.telegram)
+          ? `https://t.me/${String(matchedMgrUser?.telegram || matchedMgrProfile?.telegram).replace('@', '')}`
+          : '',
+        whatsapp: matchedMgrUser?.whatsapp || matchedMgrProfile?.whatsapp || '',
+        whatsappUrl: (matchedMgrUser?.whatsapp || matchedMgrProfile?.whatsapp)
+          ? `https://wa.me/${String(matchedMgrUser?.whatsapp || matchedMgrProfile?.whatsapp).replace(/[^0-9]/g, '')}`
+          : '',
+        address: matchedMgrUser?.address || matchedMgrProfile?.address || '',
+        city: matchedMgrUser?.city || matchedMgrProfile?.city || '',
+        state: matchedMgrUser?.state || matchedMgrProfile?.state || '',
+        zipCode: matchedMgrUser?.zipCode || matchedMgrProfile?.zipCode || '',
+        country: matchedMgrUser?.country || matchedMgrProfile?.country || 'Bangladesh',
+      }
+    : {
+        isManagerLeader: false,
+        name: adminProfile.fullName,
+        badge: 'নেটওয়ার্ক অ্যাডমিন',
+        photo: adminProfile.photo,
+        isOnline: adminProfile.isOnline,
+        email: adminProfile.email,
+        phone: adminProfile.phone || '',
+        telegram: adminProfile.telegram || '',
+        telegramUrl:
+          adminProfile.telegramUrl ||
+          (adminProfile.telegram ? `https://t.me/${adminProfile.telegram.replace('@', '')}` : ''),
+        whatsapp: adminProfile.whatsapp || '',
+        whatsappUrl:
+          adminProfile.whatsappUrl ||
+          (adminProfile.whatsapp ? `https://wa.me/${adminProfile.whatsapp.replace(/[^0-9]/g, '')}` : ''),
+        address: adminProfile.address || '',
+        city: adminProfile.city || '',
+        state: adminProfile.state || '',
+        zipCode: adminProfile.zipCode || '',
+        country: adminProfile.country || 'বাংলাদেশ',
+      };
 
   const handleCopy = (text: string, type: 'email' | 'telegram' | 'whatsapp') => {
     navigator.clipboard.writeText(text);
@@ -254,22 +325,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {isCollapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
       </button>
 
-      {/* TOP SECTION: Official Admin Profile Card with Name, Photo, and Complete Address (As in screenshot) */}
+      {/* TOP SECTION: Official Network Admin or Network Manager Profile Card */}
       <div className="p-3.5 border-b border-slate-800/80 bg-gradient-to-b from-slate-900/90 to-[#0b0f1a]">
         {!isCollapsed ? (
           <div className="flex flex-col items-center text-center">
-            {/* Admin Photo with Online Badge */}
+            {/* Photo with Online Badge */}
             <div className="relative group cursor-pointer" onClick={() => setShowFullDetails(!showFullDetails)}>
               <img
-                src={adminProfile.photo}
-                alt={adminProfile.fullName}
+                src={sidebarLeader.photo}
+                alt={sidebarLeader.name}
                 className="w-18 h-18 sm:w-20 sm:h-20 rounded-2xl object-cover shadow-lg border-2 border-indigo-500/40 group-hover:border-indigo-400 transition-all"
               />
               <span
                 className={`absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full border-2 border-[#0b0f1a] ${
-                  adminProfile.isOnline ? 'bg-emerald-500 ring-2 ring-emerald-500/40' : 'bg-slate-500'
+                  sidebarLeader.isOnline ? 'bg-emerald-500 ring-2 ring-emerald-500/40' : 'bg-slate-500'
                 }`}
-                title={adminProfile.isOnline ? 'Online now (Asia/Dhaka)' : 'Offline'}
+                title={sidebarLeader.isOnline ? 'Online now (Asia/Dhaka)' : 'Offline'}
               />
             </div>
 
@@ -278,48 +349,50 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onClick={() => setShowFullDetails(!showFullDetails)}
               className="text-xs sm:text-sm font-bold text-white tracking-wide mt-2 hover:text-indigo-300 cursor-pointer transition-colors"
             >
-              {adminProfile.fullName}
+              {sidebarLeader.name}
             </h3>
 
             {/* Role Subtitle */}
             <div className="flex items-center space-x-1 mt-1">
               <span className="font-bengali-fancy text-[12px] font-bold tracking-wide px-3.5 py-0.5 rounded-full border border-emerald-400/50 bg-gradient-to-r from-red-700 via-rose-700 to-emerald-700 text-white shadow-md shadow-emerald-950/50">
-                নেটওয়ার্ক অ্যাডমিন
+                {sidebarLeader.badge}
               </span>
             </div>
 
             {/* Action Buttons: Email, Telegram, WhatsApp, & Details */}
             <div className="flex items-center space-x-2 mt-2.5">
               {/* Red Square "G" Button (Gmail / Google / Direct Mail) */}
-              <a
-                href={`mailto:${adminProfile.email}?subject=ClickDealer%20Inquiry%20from%20${encodeURIComponent(currentUser.name)}`}
-                className="w-7 h-7 rounded-lg bg-[#ea4335] hover:bg-[#d93025] text-white flex items-center justify-center font-black text-xs shadow-md transition-all hover:scale-110 active:scale-95"
-                title={`Email: ${adminProfile.email}`}
-              >
-                G
-              </a>
+              {sidebarLeader.email && (
+                <a
+                  href={`mailto:${sidebarLeader.email}?subject=Inquiry%20from%20${encodeURIComponent(currentUser.name)}`}
+                  className="w-7 h-7 rounded-lg bg-[#ea4335] hover:bg-[#d93025] text-white flex items-center justify-center font-black text-xs shadow-md transition-all hover:scale-110 active:scale-95"
+                  title={`Email: ${sidebarLeader.email}`}
+                >
+                  G
+                </a>
+              )}
 
               {/* Blue Square Telegram Button */}
-              {adminProfile.telegram && (
+              {sidebarLeader.telegram && (
                 <a
-                  href={adminProfile.telegramUrl || `https://t.me/${adminProfile.telegram.replace('@', '')}`}
+                  href={sidebarLeader.telegramUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="w-7 h-7 rounded-lg bg-[#0088cc] hover:bg-[#0099e6] text-white flex items-center justify-center shadow-md transition-all hover:scale-110 active:scale-95"
-                  title={`Telegram: ${adminProfile.telegram}`}
+                  title={`Telegram: ${sidebarLeader.telegram}`}
                 >
                   <Send className="w-3.5 h-3.5" />
                 </a>
               )}
 
               {/* Green Square WhatsApp Button */}
-              {adminProfile.whatsapp && (
+              {sidebarLeader.whatsapp && (
                 <a
-                  href={adminProfile.whatsappUrl || `https://wa.me/${adminProfile.whatsapp.replace(/[^0-9]/g, '')}`}
+                  href={sidebarLeader.whatsappUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="w-7 h-7 rounded-lg bg-[#25D366] hover:bg-[#20ba5a] text-white flex items-center justify-center shadow-md transition-all hover:scale-110 active:scale-95"
-                  title={`WhatsApp: ${adminProfile.whatsapp}`}
+                  title={`WhatsApp: ${sidebarLeader.whatsapp}`}
                 >
                   <MessageCircle className="w-3.5 h-3.5" />
                 </a>
@@ -329,7 +402,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 onClick={() => setShowFullDetails(!showFullDetails)}
                 className="w-7 h-7 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white flex items-center justify-center shadow-md transition-all hover:scale-110 active:scale-95"
-                title="View Admin Profile"
+                title={sidebarLeader.isManagerLeader ? 'View Manager Profile' : 'View Admin Profile'}
               >
                 <Headphones className="w-3.5 h-3.5" />
               </button>
@@ -344,44 +417,46 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {showFullDetails ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
             </button>
 
-            {/* EXPANDED FULL DETAILS DRAWER WITH ALL ADMIN ADDRESS DETAILS */}
+            {/* EXPANDED FULL DETAILS DRAWER WITH ALL CONTACT & ADDRESS DETAILS */}
             {showFullDetails && (
               <div className="mt-3 w-full p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 text-left space-y-2 text-[11px] animate-in fade-in duration-200 shadow-xl">
                 {/* Official Email with copy */}
-                <div>
-                  <span className="text-[9px] uppercase font-bold text-slate-500 tracking-wider block">Official Email</span>
-                  <div className="flex items-center justify-between mt-0.5">
-                    <span className="text-slate-200 truncate font-mono text-[10px]">{adminProfile.email}</span>
-                    <button
-                      onClick={() => handleCopy(adminProfile.email, 'email')}
-                      className="p-1 text-slate-400 hover:text-indigo-300"
-                      title="Copy email"
-                    >
-                      {copiedEmail ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                    </button>
+                {sidebarLeader.email && (
+                  <div>
+                    <span className="text-[9px] uppercase font-bold text-slate-500 tracking-wider block">Official Email</span>
+                    <div className="flex items-center justify-between mt-0.5">
+                      <span className="text-slate-200 truncate font-mono text-[10px]">{sidebarLeader.email}</span>
+                      <button
+                        onClick={() => handleCopy(sidebarLeader.email, 'email')}
+                        className="p-1 text-slate-400 hover:text-indigo-300"
+                        title="Copy email"
+                      >
+                        {copiedEmail ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                      </button>
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {/* Phone */}
-                {adminProfile.phone && (
+                {sidebarLeader.phone && (
                   <div>
                     <span className="text-[9px] uppercase font-bold text-slate-500 tracking-wider block">Phone / Mobile</span>
-                    <span className="text-slate-200 font-mono text-[10px] block mt-0.5">{adminProfile.phone}</span>
+                    <span className="text-slate-200 font-mono text-[10px] block mt-0.5">{sidebarLeader.phone}</span>
                   </div>
                 )}
 
                 {/* Telegram */}
-                {adminProfile.telegram && (
+                {sidebarLeader.telegram && (
                   <div>
                     <span className="text-[9px] uppercase font-bold text-slate-500 tracking-wider block">Telegram</span>
                     <div className="flex items-center justify-between mt-0.5">
                       <a
-                        href={adminProfile.telegramUrl || `https://t.me/${adminProfile.telegram.replace('@', '')}`}
+                        href={sidebarLeader.telegramUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="text-sky-400 hover:underline flex items-center space-x-1"
                       >
-                        <span>{adminProfile.telegram}</span>
+                        <span>{sidebarLeader.telegram}</span>
                         <ExternalLink className="w-2.5 h-2.5 opacity-70" />
                       </a>
                     </div>
@@ -389,24 +464,42 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 )}
 
                 {/* WhatsApp */}
-                {adminProfile.whatsapp && (
+                {sidebarLeader.whatsapp && (
                   <div>
                     <span className="text-[9px] uppercase font-bold text-slate-500 tracking-wider block">WhatsApp</span>
                     <div className="flex items-center justify-between mt-0.5">
                       <a
-                        href={adminProfile.whatsappUrl || `https://wa.me/${adminProfile.whatsapp.replace(/[^0-9]/g, '')}`}
+                        href={sidebarLeader.whatsappUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="text-emerald-400 hover:underline flex items-center space-x-1"
                       >
-                        <span>{adminProfile.whatsapp}</span>
+                        <span>{sidebarLeader.whatsapp}</span>
                         <ExternalLink className="w-2.5 h-2.5 opacity-70" />
                       </a>
                     </div>
                   </div>
                 )}
 
-                {/* Edit Profile Link (for Super Admin) or Support Contact */}
+                {/* Full Address Details (সকল ঠিকানা) */}
+                {(sidebarLeader.address || sidebarLeader.city || sidebarLeader.state || sidebarLeader.zipCode || sidebarLeader.country) && (
+                  <div className="pt-1.5 border-t border-slate-800/80 space-y-0.5">
+                    <span className="text-[9px] uppercase font-bold text-rose-400 tracking-wider block">
+                      অফিসিয়াল ঠিকানা (Address)
+                    </span>
+                    {sidebarLeader.address && (
+                      <p className="text-[10px] font-semibold text-white leading-snug">{sidebarLeader.address}</p>
+                    )}
+                    <p className="text-[10px] text-slate-400 leading-snug">
+                      {sidebarLeader.city ? `শহর: ${sidebarLeader.city}` : ''}
+                      {sidebarLeader.state ? `${sidebarLeader.city ? ' • ' : ''}বিভাগ: ${sidebarLeader.state}` : ''}
+                      {sidebarLeader.zipCode ? `${sidebarLeader.city || sidebarLeader.state ? ' • ' : ''}কোড: ${sidebarLeader.zipCode}` : ''}
+                      {sidebarLeader.country ? `${sidebarLeader.city || sidebarLeader.state || sidebarLeader.zipCode ? ' • ' : ''}দেশ: ${sidebarLeader.country}` : ''}
+                    </p>
+                  </div>
+                )}
+
+                {/* Edit Profile Link (for Super Admin) or Direct Support Contact */}
                 {currentUser.role === 'super_admin' ? (
                   <button
                     onClick={() => onSelectView('settings')}
@@ -421,47 +514,53 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     className="w-full mt-1.5 py-1.5 rounded-lg bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-200 border border-indigo-500/40 text-[10px] font-bold flex items-center justify-center space-x-1 transition-colors"
                   >
                     <Headphones className="w-3 h-3 mr-1 text-indigo-400" />
-                    <span>অ্যাডমিনের সাথে সরাসরি যোগাযোগ</span>
+                    <span>
+                      {sidebarLeader.isManagerLeader
+                        ? 'ম্যানেজারের সাথে সরাসরি যোগাযোগ'
+                        : 'অ্যাডমিনের সাথে সরাসরি যোগাযোগ'}
+                    </span>
                   </button>
                 )}
               </div>
             )}
           </div>
         ) : (
-          /* Collapsed View: Compact Admin Avatar with Online Dot */
+          /* Collapsed View: Compact Avatar with Online Dot */
           <div className="flex flex-col items-center">
             <div
               className="relative cursor-pointer group"
               onClick={onToggleCollapse}
-              title={`নেটওয়ার্ক অ্যাডমিন: ${adminProfile.fullName} (${adminProfile.email})`}
+              title={`${sidebarLeader.badge}: ${sidebarLeader.name} (${sidebarLeader.email})`}
             >
               <img
-                src={adminProfile.photo}
-                alt={adminProfile.fullName}
+                src={sidebarLeader.photo}
+                alt={sidebarLeader.name}
                 className="w-10 h-10 rounded-xl object-cover border border-indigo-500/50 group-hover:scale-105 transition-transform"
               />
               <span
                 className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-[#0b0f1a] ${
-                  adminProfile.isOnline ? 'bg-emerald-500' : 'bg-slate-500'
+                  sidebarLeader.isOnline ? 'bg-emerald-500' : 'bg-slate-500'
                 }`}
               />
             </div>
             {/* Quick mini contact icon buttons when collapsed */}
             <div className="flex flex-col items-center space-y-1.5 mt-2">
-              <a
-                href={`mailto:${adminProfile.email}`}
-                className="w-6 h-6 rounded-md bg-[#ea4335] text-white flex items-center justify-center text-[10px] font-black shadow hover:scale-110"
-                title={`Email: ${adminProfile.email}`}
-              >
-                G
-              </a>
-              {adminProfile.telegram && (
+              {sidebarLeader.email && (
                 <a
-                  href={adminProfile.telegramUrl || `https://t.me/${adminProfile.telegram.replace('@', '')}`}
+                  href={`mailto:${sidebarLeader.email}`}
+                  className="w-6 h-6 rounded-md bg-[#ea4335] text-white flex items-center justify-center text-[10px] font-black shadow hover:scale-110"
+                  title={`Email: ${sidebarLeader.email}`}
+                >
+                  G
+                </a>
+              )}
+              {sidebarLeader.telegram && (
+                <a
+                  href={sidebarLeader.telegramUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="w-6 h-6 rounded-md bg-[#0088cc] text-white flex items-center justify-center text-[10px] shadow hover:scale-110"
-                  title={`Telegram: ${adminProfile.telegram}`}
+                  title={`Telegram: ${sidebarLeader.telegram}`}
                 >
                   <Send className="w-3 h-3" />
                 </a>

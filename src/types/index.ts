@@ -135,6 +135,7 @@ export interface Offer {
   cr: number;
   image?: string;
   createdAt: string;
+  updatedAt?: string;
   isPromoted?: boolean;
 }
 
@@ -158,6 +159,7 @@ export interface Smartlink {
   trackingUrlTemplate: string;
   image?: string;
   createdAt: string;
+  updatedAt?: string;
   totalClicks?: number;
   totalConversions?: number;
   totalRevenue?: number;

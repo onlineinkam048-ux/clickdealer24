@@ -230,14 +230,24 @@ export const Navbar: React.FC<NavbarProps> = ({
             <ThemeToggle />
           </div>
 
-          {/* Contact Admin & Manager Button */}
+          {/* Contact Admin or Manager Button */}
           <button
             onClick={onOpenContactModal}
             className="flex items-center space-x-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 transition-all hover:scale-102"
-            title="View Admin Support and Assigned Manager contacts and physical address"
+            title={
+              currentUser.role === 'publisher' &&
+              Boolean(currentUser.assignedManagerId || currentUser.referredByManagerId)
+                ? 'View Network Manager contacts and physical address'
+                : 'View Admin Support contacts and physical address'
+            }
           >
             <Headphones className="w-3.5 h-3.5 text-indigo-400" />
-            <span className="hidden sm:inline">Support & Manager</span>
+            <span className="hidden sm:inline">
+              {currentUser.role === 'publisher' &&
+              Boolean(currentUser.assignedManagerId || currentUser.referredByManagerId)
+                ? 'Manager Support'
+                : 'Admin Support'}
+            </span>
           </button>
 
           {/* Quick Role Switcher Dropdown (Available for testing all demo users and managers) */}

@@ -1,0 +1,1032 @@
+{
+  "entities": {
+    "AdminRole": {
+      "title": "Admin Role Record",
+      "description": "Authorized Firebase Admin role document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["super_admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "role", "createdAt", "updatedAt"]
+    },
+    "PlatformSettings": {
+      "title": "Platform Settings",
+      "description": "Global network branding, policies, maintenance mode, and deletion tombstones.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "brandName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "brandTagline": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "brandLogo": {
+          "type": "string",
+          "maxLength": 250000
+        },
+        "registrationMode": {
+          "type": "string",
+          "enum": ["manual_approval", "auto_approval"]
+        },
+        "adminCommissionRatePercent": {
+          "type": "number"
+        },
+        "minWithdrawalUSD": {
+          "type": "number"
+        },
+        "defaultCurrency": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "bdtExchangeRate": {
+          "type": "number"
+        },
+        "systemNotice": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "lastDailyResetAsiaDhaka": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "autoDailyMidnightReset": {
+          "type": "boolean"
+        },
+        "maintenanceMode": {
+          "type": "boolean"
+        },
+        "adminProfile": {
+          "type": "object"
+        },
+        "allowedPaymentMethods": {
+          "type": "array"
+        },
+        "verticalCategories": {
+          "type": "array"
+        },
+        "conversionTypes": {
+          "type": "array"
+        },
+        "deletedUsers": {
+          "type": "array"
+        },
+        "deletedManagers": {
+          "type": "array"
+        },
+        "deletedOffers": {
+          "type": "array"
+        },
+        "deletedSmartlinks": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "registrationMode",
+        "maintenanceMode",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "NetworkUser": {
+      "title": "Network User Account",
+      "description": "CPA network user account (super_admin, manager, publisher, support).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "firebaseUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "accountNumber": {
+          "type": "number"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "password": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["super_admin", "manager", "publisher", "support"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "pending", "suspended", "rejected"]
+        },
+        "avatar": {
+          "type": "string",
+          "maxLength": 250000
+        },
+        "country": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "state": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "zipCode": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "telegram": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "whatsapp": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "website": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "trafficSource": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "referralCode": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "assignedManagerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "referredByManagerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "statusReason": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "accountType": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "username": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "verticals": {
+          "type": "array"
+        },
+        "approvedOffers": {
+          "type": "array"
+        },
+        "approvedSmartlinks": {
+          "type": "array"
+        },
+        "pendingOffers": {
+          "type": "array"
+        },
+        "pendingSmartlinks": {
+          "type": "array"
+        },
+        "balance": {
+          "type": "object"
+        },
+        "joinedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "email", "role", "status", "createdAt", "updatedAt"]
+    },
+    "ManagerProfile": {
+      "title": "Affiliate Manager Profile",
+      "description": "Affiliate Manager profile, referral code, contact details, and team metrics.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "firebaseUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "accountNumber": {
+          "type": "number"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "password": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "photo": {
+          "type": "string",
+          "maxLength": 250000
+        },
+        "telegram": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "whatsapp": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "country": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "state": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "zipCode": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "referralCode": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "referralUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "assignedPublisherCount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "pending", "suspended", "rejected"]
+        },
+        "totalTeamRevenue": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "userId", "name", "email", "referralCode", "status", "createdAt", "updatedAt"]
+    },
+    "Offer": {
+      "title": "CPA Offer",
+      "description": "Affiliate CPA offer configuration and tracking templates.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "offerCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "advertiser": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "payout": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "paused", "archived"]
+        },
+        "approvalMode": {
+          "type": "string",
+          "enum": ["instant", "manual", "auto_period"]
+        },
+        "trackingUrlTemplate": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "offerUrl": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "previewUrl": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "image": {
+          "type": "string",
+          "maxLength": 250000
+        },
+        "countries": {
+          "type": "array"
+        },
+        "allowedDevices": {
+          "type": "array"
+        },
+        "allowedTraffic": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "offerCode", "name", "payout", "status", "createdAt", "updatedAt"]
+    },
+    "Smartlink": {
+      "title": "Smartlink",
+      "description": "Multi-offer Smartlink campaign configuration.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "smartlinkCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "vertical": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "payoutModel": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "paused", "archived"]
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "trackingUrlTemplate": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "externalBaseUrl": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "fallbackUrl": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "image": {
+          "type": "string",
+          "maxLength": 250000
+        },
+        "targetGeos": {
+          "type": "array"
+        },
+        "allowedDevices": {
+          "type": "array"
+        },
+        "allowedTraffic": {
+          "type": "array"
+        },
+        "restrictedTraffic": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "smartlinkCode", "name", "status", "createdAt", "updatedAt"]
+    },
+    "TrackingClick": {
+      "title": "Tracking Click Event",
+      "description": "Persisted click event snapshot synced for reporting.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "clickId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "offerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "offerName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "publisherId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "publisherUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "country": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "device": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "recordedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "clickId", "offerId", "publisherId", "createdAt", "updatedAt"]
+    },
+    "Conversion": {
+      "title": "Conversion Event",
+      "description": "Persisted conversion postback event and payout state.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "clickId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "offerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "publisherId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "publisherUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "payout": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected", "reversed"]
+        },
+        "txid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "recordedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "offerId", "publisherId", "payout", "status", "createdAt", "updatedAt"]
+    },
+    "PaymentRequest": {
+      "title": "Payment Withdrawal Request",
+      "description": "Publisher or Manager payout withdrawal request.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "publisherId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "publisherUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "publisherName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "amount": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "paymentMethod": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "accountDetails": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "paid", "rejected"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "publisherId", "amount", "paymentMethod", "status", "createdAt", "updatedAt"]
+    },
+    "SavedPaymentMethod": {
+      "title": "Saved Payment Method",
+      "description": "User saved withdrawal method.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "publisherUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "method": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "accountTitle": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "accountDetails": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "userId", "method", "accountTitle", "status", "createdAt", "updatedAt"]
+    },
+    "FinancialLedgerEntry": {
+      "title": "Financial Ledger Entry",
+      "description": "Accounting ledger entry for balances and payouts.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "publisherId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "publisherUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "credit_conversion",
+            "reserve_withdrawal",
+            "debit_withdrawal",
+            "refund_rejected_withdrawal",
+            "balance_adjustment"
+          ]
+        },
+        "amount": {
+          "type": "number"
+        },
+        "balanceAfter": {
+          "type": "number"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "publisherId", "type", "amount", "balanceAfter", "createdAt", "updatedAt"]
+    },
+    "Invoice": {
+      "title": "Publisher Invoice",
+      "description": "Billing period invoice record.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "publisherUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "amount": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "paid"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "userId", "amount", "currency", "status", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "Admin Audit Log",
+      "description": "Compliance and administrative action audit trail.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "adminId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "action": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "targetType": {
+          "type": "string",
+          "enum": ["user", "offer", "conversion", "payment", "system"]
+        },
+        "targetId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "adminId", "action", "targetType", "targetId", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Support Conversation",
+      "description": "Direct 1-to-1 support or management chat thread.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "participants": {
+          "type": "array"
+        },
+        "lastMessage": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "lastMessageTimestamp": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "participants", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "Chat Message",
+      "description": "Individual message inside a conversation subcollection.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "conversationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "senderUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "conversationId", "senderId", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Bootstrapped Super Admin UID lookup table."
+    },
+    "/platformSettings/{docId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Global platform configuration, brand logo, policies, and deletion lists."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/NetworkUser" },
+      "description": "CPA network users including PII and account balances."
+    },
+    "/managers/{managerId}": {
+      "schema": { "$ref": "#/entities/ManagerProfile" },
+      "description": "Affiliate Manager profiles and referral metadata."
+    },
+    "/offers/{offerId}": {
+      "schema": { "$ref": "#/entities/Offer" },
+      "description": "Network CPA offer catalog."
+    },
+    "/smartlinks/{smartlinkId}": {
+      "schema": { "$ref": "#/entities/Smartlink" },
+      "description": "Network Smartlink campaigns."
+    },
+    "/clicks/{clickId}": {
+      "schema": { "$ref": "#/entities/TrackingClick" },
+      "description": "Persisted click records."
+    },
+    "/conversions/{conversionId}": {
+      "schema": { "$ref": "#/entities/Conversion" },
+      "description": "Persisted conversion postbacks."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRequest" },
+      "description": "Withdrawal payout requests."
+    },
+    "/savedMethods/{methodId}": {
+      "schema": { "$ref": "#/entities/SavedPaymentMethod" },
+      "description": "Saved withdrawal methods per user."
+    },
+    "/ledger/{ledgerId}": {
+      "schema": { "$ref": "#/entities/FinancialLedgerEntry" },
+      "description": "Immutable financial ledger entries."
+    },
+    "/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "Publisher invoices."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Admin and system audit log entries."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Live chat thread metadata."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Live chat messages subcollection."
+    }
+  }
+}

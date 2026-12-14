@@ -16,6 +16,9 @@ import {
   Check,
   Eye,
   EyeOff,
+  Wrench,
+  Clock,
+  RefreshCw,
 } from 'lucide-react';
 import { User as UserType } from '../types';
 import {
@@ -122,9 +125,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   }, []);
 
   React.useEffect(() => {
-    if (isOpen || isDedicatedPage) {
+    if (!isOpen && !isDedicatedPage) return;
+    void pullServerEvents();
+    const timer = window.setInterval(() => {
       void pullServerEvents();
-    }
+    }, 4000);
+    return () => window.clearInterval(timer);
   }, [isOpen, isDedicatedPage]);
 
   React.useEffect(() => {
@@ -198,6 +204,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   if (!isOpen && !isDedicatedPage) return null;
 
   const handleSendOtp = async () => {
+    if (settings.maintenanceMode) {
+      setNotice('এখন ওয়েবসাইট আপডেট চলছে, একটু অপেক্ষা করুন। আপডেট চলাকালীন নতুন Register বন্ধ রয়েছে।');
+      return;
+    }
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail || !cleanEmail.includes('@') || !cleanEmail.includes('.')) {
       setNotice('অনুগ্রহ করে প্রথমে একটি সঠিক ও ভ্যালিড জিমেইল লিখুন।');
@@ -231,6 +241,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   const handleVerifyOtp = async () => {
+    if (settings.maintenanceMode) {
+      setNotice('এখন ওয়েবসাইট আপডেট চলছে, একটু অপেক্ষা করুন। আপডেট চলাকালীন নতুন Register বন্ধ রয়েছে।');
+      return;
+    }
     const cleanEmail = email.trim().toLowerCase();
     const cleanOtp = enteredOtp.trim();
     if (!cleanOtp) {
@@ -264,6 +278,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmitting) return;
+
+    if (settings.maintenanceMode) {
+      setNotice('এখন ওয়েবসাইট আপডেট চলছে, একটু অপেক্ষা করুন। আপডেট চলাকালীন কেউ Register বা Login করতে পারবেন না।');
+      return;
+    }
 
     if (!emailVerified) {
       setNotice('দয়া করে আপনার জিমেইলে কোড পাঠিয়ে অ্যাকাউন্টটি ভেরিফাই করুন।');
@@ -556,34 +575,76 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <div className="w-12 h-[3px] rounded-full bg-gradient-to-r from-red-500 to-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.75)] mt-1.5" />
           </div>
 
-          {/* Active Referral Banner */}
-          {referralCode && mode === 'register' && (
-            <div className="mb-4 p-3 rounded-xl bg-emerald-500/10 border border-emerald-400/30 text-xs text-emerald-100 flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-lg bg-emerald-500/20 border border-emerald-400/35 flex items-center justify-center shrink-0 text-emerald-300">
-                <CheckCircle2 className="w-4 h-4" />
+          {/* Maintenance Lock Banner when Website Update Mode is active */}
+          {settings.maintenanceMode && mode === 'register' ? (
+            <div className="my-2 p-5 rounded-2xl bg-gradient-to-br from-rose-950/60 via-slate-900/90 to-emerald-950/40 border border-amber-400/40 text-center space-y-4 shadow-xl">
+              <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-300 shadow-lg">
+                <Wrench className="w-7 h-7 animate-pulse" />
               </div>
-              <div>
-                <p className="font-bold text-white text-[11px]">রেফারেল ইনভাইটেশন লিংক সক্রিয় আছে</p>
-                <p className="text-[11px] text-emerald-200/90 mt-0.5">
-                  রেফারেল কোড:{' '}
-                  <strong className="font-mono text-emerald-300 font-bold bg-black/40 px-1.5 py-0.5 rounded border border-emerald-400/30">
-                    {referralCode}
-                  </strong>
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-200 text-[11px] font-bold">
+                <Clock className="w-3.5 h-3.5 animate-spin" />
+                <span>ওয়েবসাইট আপডেট চলছে (Maintenance Mode)</span>
+              </div>
+              <div className="space-y-2">
+                <h2 className="font-bengali-fancy text-lg sm:text-xl font-bold text-white leading-snug">
+                  এখন ওয়েবসাইট আপডেট চলছে, একটু অপেক্ষা করুন।
+                </h2>
+                <p className="text-xs sm:text-sm text-white/80 leading-relaxed">
+                  আপডেট চলাকালীন নতুন Register এবং ম্যানেজার/ইউজার Login সাময়িকভাবে বন্ধ রয়েছে। কিছুক্ষণ পর ওয়েবসাইট স্বাভাবিক হয়ে ওপেন হবে। আমাদের সাথে থাকার জন্য ধন্যবাদ।
                 </p>
               </div>
+              <button
+                type="button"
+                onClick={() => void pullServerEvents()}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 text-xs font-semibold text-white transition-all cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>স্ট্যাটাস রিফ্রেশ করুন</span>
+              </button>
             </div>
-          )}
+          ) : (
+            <>
+              {/* Active Referral Banner */}
+              {referralCode && mode === 'register' && (
+                <div className="mb-4 p-3 rounded-xl bg-emerald-500/10 border border-emerald-400/30 text-xs text-emerald-100 flex items-center gap-2.5">
+                  <div className="w-7 h-7 rounded-lg bg-emerald-500/20 border border-emerald-400/35 flex items-center justify-center shrink-0 text-emerald-300">
+                    <CheckCircle2 className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <p className="font-bold text-white text-[11px]">রেফারেল ইনভাইটেশন লিংক সক্রিয় আছে</p>
+                    <p className="text-[11px] text-emerald-200/90 mt-0.5">
+                      রেফারেল কোড:{' '}
+                      <strong className="font-mono text-emerald-300 font-bold bg-black/40 px-1.5 py-0.5 rounded border border-emerald-400/30">
+                        {referralCode}
+                      </strong>
+                    </p>
+                  </div>
+                </div>
+              )}
 
-          {/* Status / Error Notice */}
-          {notice && (
-            <div className="mb-4 p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 text-xs text-rose-100 flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>{notice}</span>
-            </div>
-          )}
+              {/* Login Page Maintenance Notice */}
+              {settings.maintenanceMode && mode === 'login' && (
+                <div className="mb-4 p-3.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-xs text-amber-100 flex items-start gap-2.5">
+                  <Wrench className="w-4 h-4 text-amber-300 shrink-0 mt-0.5 animate-pulse" />
+                  <div>
+                    <p className="font-bold text-amber-200">ওয়েবসাইট আপডেট চলছে — লগইন সাময়িকভাবে বন্ধ</p>
+                    <p className="text-[11px] text-white/80 mt-0.5 leading-relaxed">
+                      আপডেট চলাকালীন ম্যানেজার ও ইউজার Login বন্ধ রয়েছে। একটু অপেক্ষা করুন, আমাদের সাথে থাকার জন্য ধন্যবাদ।
+                    </p>
+                  </div>
+                </div>
+              )}
 
-          {/* REGISTER FORM (All existing options preserved, compact narrow layout) */}
-          {mode === 'register' && (
+              {/* Status / Error Notice */}
+              {notice && (
+                <div className="mb-4 p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 text-xs text-rose-100 flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>{notice}</span>
+                </div>
+              )}
+
+              {/* REGISTER FORM (All existing options preserved, compact narrow layout) */}
+              {mode === 'register' && (
             <form onSubmit={handleRegister} className="space-y-3.5">
               {/* Account Type */}
               <div>
@@ -1077,6 +1138,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </button>
               </div>
             </form>
+          )}
+            </>
           )}
         </div>
       </div>
