@@ -39,6 +39,7 @@ import {
   getPlatformSettings,
   checkDailyResetAsiaDhaka,
   subscribeToStore,
+  toggleAdminOnlineStatus,
 } from '../lib/storage';
 
 
@@ -452,10 +453,24 @@ export const Navbar: React.FC<NavbarProps> = ({
                 alt={currentUser.name}
                 className="w-8 h-8 rounded-full object-cover border-2 border-indigo-500/40 group-hover:border-indigo-400 transition-colors shadow-sm shrink-0"
               />
-              <span
+              <button
+                type="button"
+                onClick={(e) => {
+                  if (currentUser.role === 'super_admin') {
+                    e.stopPropagation();
+                    toggleAdminOnlineStatus(undefined, currentUser);
+                  }
+                }}
                 className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-[#0b0f19] ${
-                  currentUser.isOnline ? 'bg-emerald-500' : 'bg-slate-500'
-                }`}
+                  currentUser.isOnline ? 'bg-emerald-500 ring-1 ring-emerald-500/50' : 'bg-slate-500'
+                } ${currentUser.role === 'super_admin' ? 'cursor-pointer hover:scale-125 transition-transform' : ''}`}
+                title={
+                  currentUser.role === 'super_admin'
+                    ? `Admin: ${currentUser.isOnline ? 'Online' : 'Offline'} (Click to toggle)`
+                    : currentUser.isOnline
+                    ? 'Online'
+                    : 'Offline'
+                }
               />
             </div>
 

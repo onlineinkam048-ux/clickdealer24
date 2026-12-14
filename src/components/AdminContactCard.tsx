@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Send, MessageCircle, Mail, Shield, Check, Edit2, ExternalLink, MapPin, Phone } from 'lucide-react';
-import { getPlatformSettings, updatePlatformSettings, subscribeToStore } from '../lib/storage';
+import { getPlatformSettings, updatePlatformSettings, subscribeToStore, toggleAdminOnlineStatus } from '../lib/storage';
 import { User } from '../types';
 
 interface AdminContactCardProps {
@@ -39,10 +39,21 @@ export const AdminContactCard: React.FC<AdminContactCardProps> = ({ currentUser,
               alt={settings.adminProfile.fullName}
               className="w-10 h-10 rounded-full object-cover border border-purple-500/40"
             />
-            <span
+            <button
+              type="button"
+              onClick={() => {
+                if (isSuperAdmin) toggleAdminOnlineStatus(undefined, currentUser);
+              }}
               className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-slate-900 ${
                 settings.adminProfile.isOnline ? 'bg-emerald-500' : 'bg-slate-500'
-              }`}
+              } ${isSuperAdmin ? 'cursor-pointer hover:scale-125 transition-transform' : ''}`}
+              title={
+                isSuperAdmin
+                  ? `Admin: ${settings.adminProfile.isOnline ? 'Online' : 'Offline'} (Click to toggle)`
+                  : settings.adminProfile.isOnline
+                  ? 'Online'
+                  : 'Offline'
+              }
             />
           </div>
           <div>
@@ -94,11 +105,21 @@ export const AdminContactCard: React.FC<AdminContactCardProps> = ({ currentUser,
               alt={settings.adminProfile.fullName}
               className="w-14 h-14 rounded-2xl object-cover border-2 border-indigo-500/50 shadow-md"
             />
-            <span
+            <button
+              type="button"
+              onClick={() => {
+                if (isSuperAdmin) toggleAdminOnlineStatus(undefined, currentUser);
+              }}
               className={`absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full border-2 border-[#0e1628] ${
                 settings.adminProfile.isOnline ? 'bg-emerald-500 ring-2 ring-emerald-500/30' : 'bg-slate-500'
-              }`}
-              title={settings.adminProfile.isOnline ? 'Online now' : 'Offline'}
+              } ${isSuperAdmin ? 'cursor-pointer hover:scale-125 transition-transform' : ''}`}
+              title={
+                isSuperAdmin
+                  ? `Admin: ${settings.adminProfile.isOnline ? 'Online' : 'Offline'} (Click to toggle)`
+                  : settings.adminProfile.isOnline
+                  ? 'Online now'
+                  : 'Offline'
+              }
             />
           </div>
           <div>

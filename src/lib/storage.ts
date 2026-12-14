@@ -56,6 +56,7 @@ export const STORAGE_KEYS = {
   DELETED_OFFERS: 'cd_deleted_offers_v3',
   DELETED_USERS: 'cd_deleted_users_v2',
   DELETED_MANAGERS: 'cd_deleted_managers_v2',
+  DELETED_CONVERSATIONS: 'cd_deleted_conversations_v1',
 };
 
 const FRESH_RESET_FLAG_KEY = 'cd_fresh_reset_2026_v1';
@@ -3331,6 +3332,247 @@ export function getOrCreateConversation(user1Id: string, user2Id: string): Conve
   return conv;
 }
 
+export function deleteConversation(
+  conversationId: string,
+  adminUser?: User
+): { success: boolean; message: string } {
+  const convos = getConversations();
+  const updatedConvos = convos.filter((c) => c.id !== conversationId);
+  saveToStorage(STORAGE_KEYS.CONVERSATIONS, updatedConvos);
+
+  const msgs = getMessages();
+  const updatedMsgs = msgs.filter((m) => m.conversationId !== conversationId);
+  saveToStorage(STORAGE_KEYS.MESSAGES, updatedMsgs);
+
+  const deletedConvs = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_CONVERSATIONS, []);
+  if (!deletedConvs.includes(conversationId)) {
+    deletedConvs.push(conversationId);
+    saveToStorage(STORAGE_KEYS.DELETED_CONVERSATIONS, deletedConvs);
+  }
+
+  if (adminUser) {
+    addAuditLog({
+      adminId: adminUser.id,
+      adminName: adminUser.name,
+      adminEmail: adminUser.email,
+      action: 'CHAT_CONVERSATION_DELETED',
+      targetType: 'system',
+      targetId: conversationId,
+      details: `Admin ${adminUser.name} deleted live chat conversation ${conversationId}.`,
+    });
+  }
+
+  notifyListeners();
+  if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
+    void fetch('/api/chat/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ conversationId }),
+    }).catch(() => {});
+  }
+
+  return { success: true, message: 'চ্যাট সফলভাবে মুছে ফেলা হয়েছে।' };
+}
+
+export function deleteChatMessage(
+  messageId: string,
+  adminUser?: User
+): { success: boolean } {
+  const msgs = getMessages();
+  const targetMsg = msgs.find((m) => m.id === messageId);
+  if (!targetMsg) return { success: false };
+
+  const updatedMsgs = msgs.filter((m) => m.id !== messageId);
+  saveToStorage(STORAGE_KEYS.MESSAGES, updatedMsgs);
+
+  const convos = getConversations();
+  const conv = convos.find((c) => c.id === targetMsg.conversationId);
+  if (conv) {
+    const remaining = updatedMsgs.filter((m) => m.conversationId === targetMsg.conversationId);
+    if (remaining.length > 0) {
+      const last = remaining[remaining.length - 1];
+      conv.lastMessage = last.text;
+      conv.lastMessageTimestamp = last.timestamp;
+    } else {
+      conv.lastMessage = 'Chat history cleared';
+    }
+    saveToStorage(STORAGE_KEYS.CONVERSATIONS, convos);
+  }
+
+  if (adminUser) {
+    addAuditLog({
+      adminId: adminUser.id,
+      adminName: adminUser.name,
+      adminEmail: adminUser.email,
+      action: 'CHAT_MESSAGE_DELETED',
+      targetType: 'system',
+      targetId: messageId,
+      details: `Admin ${adminUser.name} deleted chat message ${messageId}.`,
+    });
+  }
+
+  notifyListeners();
+  if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
+    void fetch('/api/chat/delete-message', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messageId }),
+    }).catch(() => {});
+  }
+
+  return { success: true };
+}
+
+export function clearConversationMessages(
+  conversationId: string,
+  adminUser?: User
+): { success: boolean } {
+  const msgs = getMessages();
+  const updatedMsgs = msgs.filter((m) => m.conversationId !== conversationId);
+  saveToStorage(STORAGE_KEYS.MESSAGES, updatedMsgs);
+
+  const convos = getConversations();
+  const conv = convos.find((c) => c.id === conversationId);
+  if (conv) {
+    conv.lastMessage = 'Chat history cleared';
+    conv.lastMessageTimestamp = new Date().toISOString();
+    saveToStorage(STORAGE_KEYS.CONVERSATIONS, convos);
+  }
+
+  if (adminUser) {
+    addAuditLog({
+      adminId: adminUser.id,
+      adminName: adminUser.name,
+      adminEmail: adminUser.email,
+      action: 'CHAT_HISTORY_CLEARED',
+      targetType: 'system',
+      targetId: conversationId,
+      details: `Admin ${adminUser.name} cleared messages for conversation ${conversationId}.`,
+    });
+  }
+
+  notifyListeners();
+  if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
+    void fetch('/api/chat/clear-messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ conversationId }),
+    }).catch(() => {});
+  }
+
+  return { success: true };
+}
+
+export function toggleUserOnlineStatus(
+  userId: string,
+  targetOnlineState?: boolean,
+  adminUser?: User
+): boolean {
+  const users = getAllUsers();
+  const uIdx = users.findIndex((u) => u.id === userId);
+  if (uIdx === -1) return false;
+
+  const currentStatus = Boolean(users[uIdx].isOnline ?? true);
+  const newStatus = targetOnlineState !== undefined ? targetOnlineState : !currentStatus;
+
+  users[uIdx] = {
+    ...users[uIdx],
+    isOnline: newStatus,
+    updatedAt: new Date().toISOString(),
+  };
+  saveToStorage(STORAGE_KEYS.USERS, users);
+  void upsertUserOnServer(users[uIdx]);
+
+  if (users[uIdx].role === 'manager') {
+    const managers = getAllManagers();
+    const mIdx = managers.findIndex((m) => m.userId === userId || m.id === userId);
+    if (mIdx !== -1) {
+      managers[mIdx] = { ...managers[mIdx], updatedAt: new Date().toISOString() };
+      saveToStorage(STORAGE_KEYS.MANAGERS, managers);
+    }
+  }
+
+  if (users[uIdx].role === 'super_admin' || users[uIdx].id === 'user_admin') {
+    const settings = getPlatformSettings();
+    if (settings.adminProfile && settings.adminProfile.isOnline !== newStatus) {
+      const updatedSettings = {
+        ...settings,
+        adminProfile: {
+          ...settings.adminProfile,
+          isOnline: newStatus,
+        },
+        updatedAt: new Date().toISOString(),
+      };
+      saveToStorage(STORAGE_KEYS.SETTINGS, updatedSettings);
+      void syncConfigToServer();
+    }
+  }
+
+  if (adminUser) {
+    addAuditLog({
+      adminId: adminUser.id,
+      adminName: adminUser.name,
+      adminEmail: adminUser.email,
+      action: newStatus ? 'USER_ONLINE_SET' : 'USER_OFFLINE_SET',
+      targetType: 'user',
+      targetId: userId,
+      targetName: users[uIdx].name,
+      details: `Admin changed status of ${users[uIdx].name} (${users[uIdx].role}) to ${newStatus ? 'Online' : 'Offline'}.`,
+    });
+  }
+
+  notifyListeners();
+  return newStatus;
+}
+
+export function toggleAdminOnlineStatus(
+  targetOnlineState?: boolean,
+  adminUser?: User
+): boolean {
+  const settings = getPlatformSettings();
+  const currentStatus = Boolean(settings.adminProfile?.isOnline ?? true);
+  const newStatus = targetOnlineState !== undefined ? targetOnlineState : !currentStatus;
+
+  const updatedSettings = {
+    ...settings,
+    adminProfile: {
+      ...settings.adminProfile,
+      isOnline: newStatus,
+    },
+    updatedAt: new Date().toISOString(),
+  };
+  saveToStorage(STORAGE_KEYS.SETTINGS, updatedSettings);
+
+  const users = getAllUsers();
+  const adminIdx = users.findIndex((u) => u.id === 'user_admin' || u.role === 'super_admin');
+  if (adminIdx !== -1) {
+    users[adminIdx] = {
+      ...users[adminIdx],
+      isOnline: newStatus,
+      updatedAt: new Date().toISOString(),
+    };
+    saveToStorage(STORAGE_KEYS.USERS, users);
+    void upsertUserOnServer(users[adminIdx]);
+  }
+
+  void syncConfigToServer();
+
+  if (adminUser) {
+    addAuditLog({
+      adminId: adminUser.id,
+      adminName: adminUser.name,
+      adminEmail: adminUser.email,
+      action: newStatus ? 'ADMIN_ONLINE_SET' : 'ADMIN_OFFLINE_SET',
+      targetType: 'system',
+      targetId: 'admin_profile',
+      details: `Admin toggled network chief status to ${newStatus ? 'Online' : 'Offline'}.`,
+    });
+  }
+
+  notifyListeners();
+  return newStatus;
+}
+
 // Reset all store data back to demo defaults
 export function resetStoreToDefaults(): void {
   localStorage.removeItem(STORAGE_KEYS.USERS);
@@ -3836,6 +4078,7 @@ export async function pullServerEvents(): Promise<void> {
     const serverDeletedManagers: string[] = Array.isArray(payload.deletedManagers) ? payload.deletedManagers : [];
     const serverDeletedOffers: string[] = Array.isArray(payload.deletedOffers) ? payload.deletedOffers : [];
     const serverDeletedSmartlinks: string[] = Array.isArray(payload.deletedSmartlinks) ? payload.deletedSmartlinks : [];
+    const serverDeletedConversations: string[] = Array.isArray(payload.deletedConversations) ? payload.deletedConversations : [];
     const serverOffers: Offer[] | undefined = Array.isArray(payload.offers) ? payload.offers : undefined;
     const serverSmartlinks: Smartlink[] | undefined = Array.isArray(payload.smartlinks) ? payload.smartlinks : undefined;
     const serverClicks: TrackingClick[] = Array.isArray(payload.clicks) ? payload.clicks : [];
@@ -4412,14 +4655,29 @@ export async function pullServerEvents(): Promise<void> {
     }
 
     // 3. Merge server Live Chat conversations & messages
-    const serverConvos: Conversation[] = Array.isArray(payload.conversations) ? payload.conversations : [];
-    const serverMessages: LiveChatMessage[] = Array.isArray(payload.messages) ? payload.messages : [];
+    const localDeletedConvos = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_CONVERSATIONS, []);
+    const mergedDeletedConvos = Array.from(new Set([...localDeletedConvos, ...serverDeletedConversations]));
+    if (JSON.stringify(mergedDeletedConvos) !== JSON.stringify(localDeletedConvos)) {
+      saveToStorage(STORAGE_KEYS.DELETED_CONVERSATIONS, mergedDeletedConvos);
+      changed = true;
+    }
+    const deletedConvSet = new Set(mergedDeletedConvos);
+
+    const rawServerConvos: Conversation[] = Array.isArray(payload.conversations) ? payload.conversations : [];
+    const serverConvos = rawServerConvos.filter((c) => c?.id && !deletedConvSet.has(c.id));
+    const rawServerMessages: LiveChatMessage[] = Array.isArray(payload.messages) ? payload.messages : [];
+    const serverMessages = rawServerMessages.filter((m) => m?.id && !deletedConvSet.has(m.conversationId));
+
+    const localConvos = getConversations().filter((c) => !deletedConvSet.has(c.id));
+    if (localConvos.length !== getConversations().length) {
+      saveToStorage(STORAGE_KEYS.CONVERSATIONS, localConvos);
+      changed = true;
+    }
 
     if (serverConvos.length > 0) {
-      const localConvos = getConversations();
       let convModified = false;
       serverConvos.forEach((sc) => {
-        if (!sc?.id || !Array.isArray(sc.participants)) return;
+        if (!sc?.id || !Array.isArray(sc.participants) || deletedConvSet.has(sc.id)) return;
         const pSet = new Set(sc.participants);
         const idx = localConvos.findIndex(
           (lc) =>
@@ -4455,9 +4713,9 @@ export async function pullServerEvents(): Promise<void> {
     }
 
     if (serverMessages.length > 0) {
-      const localMsgs = getMessages();
+      const localMsgs = getMessages().filter((m) => !deletedConvSet.has(m.conversationId));
       const existingMsgIds = new Set(localMsgs.map((m) => m.id));
-      const newMsgs = serverMessages.filter((m) => m?.id && !existingMsgIds.has(m.id));
+      const newMsgs = serverMessages.filter((m) => m?.id && !existingMsgIds.has(m.id) && !deletedConvSet.has(m.conversationId));
       if (newMsgs.length > 0) {
         const mergedMsgs = [...localMsgs, ...newMsgs].sort(
           (a, b) => Date.parse(a.timestamp || '0') - Date.parse(b.timestamp || '0')

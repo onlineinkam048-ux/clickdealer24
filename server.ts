@@ -149,6 +149,7 @@ interface TrackingDB {
   deletedManagers: string[];
   deletedOffers?: string[];
   deletedSmartlinks?: string[];
+  deletedConversations?: string[];
   hasAdminSyncedCatalog?: boolean;
   registrationMode?: 'manual_approval' | 'auto_approval';
   platformSettings?: Record<string, any>;
@@ -181,6 +182,7 @@ let memoryDb: TrackingDB = {
   deletedManagers: [],
   deletedOffers: [],
   deletedSmartlinks: [],
+  deletedConversations: [],
   hasAdminSyncedCatalog: false,
   registrationMode: 'manual_approval',
   platformSettings: undefined,
@@ -370,6 +372,7 @@ function loadDb(): TrackingDB {
           deletedManagers: loadedDeletedManagers,
           deletedOffers: loadedDeletedOffers,
           deletedSmartlinks: loadedDeletedSmartlinks,
+          deletedConversations: Array.isArray(parsed.deletedConversations) ? parsed.deletedConversations : [],
           hasAdminSyncedCatalog: Boolean(parsed.hasAdminSyncedCatalog) && hasCatalogEntries,
           registrationMode: parsed.registrationMode === 'auto_approval' ? 'auto_approval' : 'manual_approval',
           platformSettings:
@@ -1163,11 +1166,63 @@ async function startServer() {
     return res.json({ success: true });
   });
 
+  // 1f. Delete Live Chat conversation and associated messages
+  app.post('/api/chat/delete', (req, res) => {
+    const db = loadDb();
+    const { conversationId } = req.body || {};
+    if (conversationId) {
+      if (!Array.isArray(db.deletedConversations)) db.deletedConversations = [];
+      if (!db.deletedConversations.includes(conversationId)) {
+        db.deletedConversations.push(conversationId);
+      }
+      if (Array.isArray(db.conversations)) {
+        db.conversations = db.conversations.filter((c: any) => c.id !== conversationId);
+      }
+      if (Array.isArray(db.messages)) {
+        db.messages = db.messages.filter((m: any) => m.conversationId !== conversationId);
+      }
+      saveDb(db);
+    }
+    return res.json({ success: true, deletedConversationId: conversationId });
+  });
+
+  // 1g. Delete a specific Live Chat message
+  app.post('/api/chat/delete-message', (req, res) => {
+    const db = loadDb();
+    const { messageId } = req.body || {};
+    if (messageId && Array.isArray(db.messages)) {
+      db.messages = db.messages.filter((m: any) => m.id !== messageId);
+      saveDb(db);
+    }
+    return res.json({ success: true, deletedMessageId: messageId });
+  });
+
+  // 1h. Clear all messages in a conversation
+  app.post('/api/chat/clear-messages', (req, res) => {
+    const db = loadDb();
+    const { conversationId } = req.body || {};
+    if (conversationId) {
+      if (Array.isArray(db.messages)) {
+        db.messages = db.messages.filter((m: any) => m.conversationId !== conversationId);
+      }
+      if (Array.isArray(db.conversations)) {
+        const conv = db.conversations.find((c: any) => c.id === conversationId);
+        if (conv) {
+          conv.lastMessage = 'Chat history cleared';
+          conv.lastMessageTimestamp = new Date().toISOString();
+        }
+      }
+      saveDb(db);
+    }
+    return res.json({ success: true, conversationId });
+  });
+
   // 2. Pull Server-Recorded Clicks, Conversions, Users, Managers, Chat & Catalog back into Browser Store
   app.get('/api/sync/events', (_req, res) => {
     const db = loadDb();
     const deletedUserSet = new Set((db.deletedUsers || []).map((x) => String(x).toLowerCase()));
     const deletedMgrSet = new Set((db.deletedManagers || []).map((x) => String(x).toLowerCase()));
+    const deletedConvSet = new Set(db.deletedConversations || []);
 
     const activeUsers = dedupeServerUsers(db.users || [], deletedUserSet);
     const activeManagers = dedupeServerManagers(db.managers || [], deletedMgrSet);
@@ -1187,6 +1242,8 @@ async function startServer() {
     const deletedSmartlinkSet = new Set(db.deletedSmartlinks || []);
     const activeOffers = (db.offers || []).filter((o) => o?.id && !deletedOfferSet.has(o.id));
     const activeSmartlinks = (db.smartlinks || []).filter((s) => s?.id && !deletedSmartlinkSet.has(s.id));
+    const activeConversations = (db.conversations || []).filter((c: any) => c?.id && !deletedConvSet.has(c.id));
+    const activeMessages = (db.messages || []).filter((m: any) => m?.conversationId && !deletedConvSet.has(m.conversationId));
 
     return res.json({
       success: true,
@@ -1196,13 +1253,14 @@ async function startServer() {
       deletedManagers: db.deletedManagers || [],
       deletedOffers: db.deletedOffers || [],
       deletedSmartlinks: db.deletedSmartlinks || [],
+      deletedConversations: db.deletedConversations || [],
       offers: db.hasAdminSyncedCatalog ? activeOffers : undefined,
       smartlinks: db.hasAdminSyncedCatalog ? activeSmartlinks : undefined,
       hasAdminSyncedCatalog: Boolean(db.hasAdminSyncedCatalog),
       registrationMode: db.registrationMode || 'manual_approval',
       platformSettings: db.platformSettings,
-      conversations: db.conversations || [],
-      messages: (db.messages || []).slice(-1000),
+      conversations: activeConversations,
+      messages: activeMessages.slice(-1000),
       clicks: db.clicks.slice(0, 300),
       conversions: db.conversions.slice(0, 300),
       lastDailyResetAsiaDhaka: db.lastDailyResetAsiaDhaka,
