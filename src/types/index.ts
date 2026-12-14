@@ -72,7 +72,38 @@ export interface User {
   pendingOffers?: PendingOfferRequest[];
   approvedSmartlinks?: string[];
   pendingSmartlinks?: PendingSmartlinkRequest[];
+  permissions?: ManagerPermissions;
 }
+
+export interface ManagerPermissions {
+  canApproveOffers: boolean;
+  canApproveSmartlinks: boolean;
+  canManagePublishers: boolean;
+  canCreatePublishers: boolean;
+  canDeletePublishers: boolean;
+  canViewConversions: boolean;
+  canViewClicks: boolean;
+  canViewReports: boolean;
+  canViewPayments: boolean;
+  canAccessLiveChat: boolean;
+  canViewInvoices: boolean;
+  canManageCatalog: boolean;
+}
+
+export const DEFAULT_MANAGER_PERMISSIONS: ManagerPermissions = {
+  canApproveOffers: true,
+  canApproveSmartlinks: true,
+  canManagePublishers: true,
+  canCreatePublishers: true,
+  canDeletePublishers: true,
+  canViewConversions: true,
+  canViewClicks: true,
+  canViewReports: true,
+  canViewPayments: true,
+  canAccessLiveChat: true,
+  canViewInvoices: true,
+  canManageCatalog: true,
+};
 
 export interface ManagerProfile {
   id: string;
@@ -96,6 +127,7 @@ export interface ManagerProfile {
   assignedPublisherCount: number;
   status: UserStatus;
   totalTeamRevenue: number;
+  permissions?: ManagerPermissions;
   updatedAt?: string;
 }
 

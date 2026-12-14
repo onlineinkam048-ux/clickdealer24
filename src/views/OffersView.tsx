@@ -706,8 +706,20 @@ export const OffersView: React.FC<OffersViewProps> = ({ currentUser: initialUser
         </div>
       )}
 
-      {isSuperAdmin && (() => {
+      {(() => {
+        const isSuperAdmin = currentUser.role === 'super_admin';
+        const isMgr = currentUser.role === 'manager';
+        const canApprove = isSuperAdmin || (isMgr && (currentUser.permissions?.canApproveOffers ?? true));
+        if (!canApprove) return null;
+
         const pendingList = allUsers
+          .filter((u) => {
+            if (isSuperAdmin) return true;
+            if (isMgr) {
+              return u.assignedManagerId === currentUser.id || u.referredByManagerId === currentUser.id;
+            }
+            return false;
+          })
           .flatMap((u) =>
             (u.pendingOffers || []).map((req) => ({
               user: u,

@@ -18,6 +18,7 @@ import {
   SavedMethodStatus,
   Invoice,
   Smartlink,
+  ManagerPermissions,
 } from '../types';
 import {
   INITIAL_PLATFORM_SETTINGS,
@@ -1723,6 +1724,7 @@ export function adminCreateUser(
     initialBalance?: number;
     assignedManagerId?: string;
     referredByManagerId?: string;
+    permissions?: ManagerPermissions;
   },
   adminUser: User
 ): { success: boolean; user?: User; error?: string } {

@@ -22,8 +22,23 @@ import {
   EyeOff,
   Home,
   Shield,
+  CheckSquare,
+  Zap,
+  BarChart3,
+  CreditCard,
+  MessageSquare,
+  FileText,
+  UserCheck,
+  Sliders,
+  CheckCheck,
 } from 'lucide-react';
-import { User, ManagerProfile, UserStatus } from '../types';
+import {
+  User,
+  ManagerProfile,
+  UserStatus,
+  ManagerPermissions,
+  DEFAULT_MANAGER_PERMISSIONS,
+} from '../types';
 import {
   getAllManagers,
   getAllUsers,
@@ -33,6 +48,114 @@ import {
   subscribeToStore,
   getAppOrigin,
 } from '../lib/storage';
+
+interface PermissionConfig {
+  key: keyof ManagerPermissions;
+  titleBn: string;
+  titleEn: string;
+  descBn: string;
+  icon: React.ReactNode;
+  category: 'offers' | 'publishers' | 'tracking' | 'finance' | 'support';
+}
+
+const MANAGER_PERMISSION_CONFIGS: PermissionConfig[] = [
+  {
+    key: 'canApproveOffers',
+    titleBn: 'অফার রিকোয়েস্ট অনুমোদন ও কন্ট্রোল',
+    titleEn: 'Approve & Reject Offer Requests',
+    descBn: 'আওতাভুক্ত ও রেফারেল পাবলিশারদের জন্য অফার রিকোয়েস্ট অনুমোদন ও বাতিল করার ক্ষমতা।',
+    icon: <Briefcase className="w-4 h-4 text-indigo-400" />,
+    category: 'offers',
+  },
+  {
+    key: 'canApproveSmartlinks',
+    titleBn: 'স্মার্টলিঙ্ক রিকোয়েস্ট অনুমোদন ও কন্ট্রোল',
+    titleEn: 'Approve & Reject Smartlink Requests',
+    descBn: 'আওতাভুক্ত ও রেফারেল পাবলিশারদের জন্য স্মার্টলিঙ্ক অ্যাক্সেস অনুমোদন ও বাতিল করার ক্ষমতা।',
+    icon: <Zap className="w-4 h-4 text-amber-400" />,
+    category: 'offers',
+  },
+  {
+    key: 'canManageCatalog',
+    titleBn: 'অফার ও স্মার্টলিঙ্ক মার্কেটপ্লেস ব্রাউজ',
+    titleEn: 'Browse Offers & Smartlinks Catalog',
+    descBn: 'নেটওয়ার্কের সকল সক্রিয় অফার ও স্মার্টলিঙ্ক ডিরেক্টরি ব্রাউজ করার অধিকার।',
+    icon: <Globe className="w-4 h-4 text-purple-400" />,
+    category: 'offers',
+  },
+  {
+    key: 'canManagePublishers',
+    titleBn: 'পাবলিশার ম্যানেজমেন্ট ও স্ট্যাটাস কন্ট্রোল',
+    titleEn: 'Publisher Profile & Status Control',
+    descBn: 'অধীনস্থ পাবলিশারদের প্রোফাইল দেখা, অ্যাক্টিভ/পেন্ডিং/সাসপেন্ড স্ট্যাটাস পরিবর্তন।',
+    icon: <Users className="w-4 h-4 text-emerald-400" />,
+    category: 'publishers',
+  },
+  {
+    key: 'canCreatePublishers',
+    titleBn: 'নতুন পাবলিশার অ্যাকাউন্ট তৈরি',
+    titleEn: 'Create New Publishers Under Manager',
+    descBn: 'সরাসরি নিজের রেফারেল নেটওয়ার্কে নতুন পাবলিশার তৈরি ও অনুমোদন দেওয়ার ক্ষমতা।',
+    icon: <UserCheck className="w-4 h-4 text-cyan-400" />,
+    category: 'publishers',
+  },
+  {
+    key: 'canDeletePublishers',
+    titleBn: 'পাবলিশার অ্যাকাউন্ট ডিলিট',
+    titleEn: 'Delete Assigned Publishers',
+    descBn: 'নিজের অধীনস্থ অবাঞ্ছিত বা স্প্যাম পাবলিশার অ্যাকাউন্ট স্থায়ীভাবে ডিলিট করার অধিকার।',
+    icon: <Trash2 className="w-4 h-4 text-rose-400" />,
+    category: 'publishers',
+  },
+  {
+    key: 'canViewConversions',
+    titleBn: 'কনভার্সন ট্র্যাকিং ও রিভিউ',
+    titleEn: 'View & Review Conversions',
+    descBn: 'পাবলিশারদের জেনারেট হওয়া কনভার্সন লিস্ট ও পেআউট ডাটা দেখা এবং অনুমোদন পর্যালোচনা।',
+    icon: <CheckSquare className="w-4 h-4 text-purple-400" />,
+    category: 'tracking',
+  },
+  {
+    key: 'canViewClicks',
+    titleBn: 'ক্লিক ট্র্যাকিং হিস্ট্রি ও লগ',
+    titleEn: 'View Click Tracking Logs',
+    descBn: 'রিয়েল-টাইম ক্লিক আইডি, আইপি, দেশ, সাবআইডি এবং ট্রাফিক অ্যানালিটিক্স হিস্ট্রি।',
+    icon: <Globe className="w-4 h-4 text-sky-400" />,
+    category: 'tracking',
+  },
+  {
+    key: 'canViewReports',
+    titleBn: 'পারফরম্যান্স রিপোর্ট ও অ্যানালিটিক্স',
+    titleEn: 'Performance Analytics & Reports',
+    descBn: 'টিম ও পাবলিশারদের দৈনিক, সাপ্তাহিক এবং মাসিক আর্নিং চার্ট ও বিস্তারিত রিপোর্ট।',
+    icon: <BarChart3 className="w-4 h-4 text-blue-400" />,
+    category: 'tracking',
+  },
+  {
+    key: 'canViewPayments',
+    titleBn: 'পেমেন্ট রিকোয়েস্ট ও ব্যালেন্স বিবরণ',
+    titleEn: 'Payment Requests & Balance Ledger',
+    descBn: 'পাবলিশারদের উত্তোলনের রিকোয়েস্ট, বিকাশ/নগদ/ব্যাংক ওয়ালেট ও ব্যালেন্স লেজার দেখা।',
+    icon: <CreditCard className="w-4 h-4 text-teal-400" />,
+    category: 'finance',
+  },
+  {
+    key: 'canViewInvoices',
+    titleBn: 'ইনভয়েস ও বিলিং ম্যানেজমেন্ট',
+    titleEn: 'Publisher Invoices & Billing',
+    descBn: 'পাবলিশারদের ইনভয়েস স্টেটমেন্ট ও পেমেন্ট ইনভয়েস ভিউ করার অনুমতি।',
+    icon: <FileText className="w-4 h-4 text-amber-300" />,
+    category: 'finance',
+  },
+  {
+    key: 'canAccessLiveChat',
+    titleBn: 'লাইভ চ্যাট সাপোর্ট সিস্টেম',
+    titleEn: 'Live Chat Support Messaging',
+    descBn: 'পাবলিশারদের সাথে সরাসরি মেসেজিং ও লাইভ চ্যাট সাপোর্ট দেওয়ার অ্যাক্সেস।',
+    icon: <MessageSquare className="w-4 h-4 text-pink-400" />,
+    category: 'support',
+  },
+];
 
 interface ManagersViewProps {
   currentUser: User;
@@ -67,6 +190,7 @@ export const ManagersView: React.FC<ManagersViewProps> = ({ currentUser, onStart
     referralCode: string;
     bio: string;
     auditReason: string;
+    permissions: ManagerPermissions;
   }>({
     name: '',
     email: '',
@@ -84,6 +208,7 @@ export const ManagersView: React.FC<ManagersViewProps> = ({ currentUser, onStart
     referralCode: '',
     bio: '',
     auditReason: '',
+    permissions: { ...DEFAULT_MANAGER_PERMISSIONS },
   });
 
   // Delete Manager state
@@ -107,7 +232,24 @@ export const ManagersView: React.FC<ManagersViewProps> = ({ currentUser, onStart
     state: '',
     zipCode: '',
     status: 'active' as UserStatus,
+    permissions: { ...DEFAULT_MANAGER_PERMISSIONS } as ManagerPermissions,
   });
+
+  const toggleAllAddPermissions = (state: boolean) => {
+    const nextPerms = {} as ManagerPermissions;
+    MANAGER_PERMISSION_CONFIGS.forEach((cfg) => {
+      nextPerms[cfg.key] = state;
+    });
+    setAddFormData((prev) => ({ ...prev, permissions: nextPerms }));
+  };
+
+  const toggleAllEditPermissions = (state: boolean) => {
+    const nextPerms = {} as ManagerPermissions;
+    MANAGER_PERMISSION_CONFIGS.forEach((cfg) => {
+      nextPerms[cfg.key] = state;
+    });
+    setEditFormData((prev) => ({ ...prev, permissions: nextPerms }));
+  };
 
   const isSuperAdmin = currentUser.role === 'super_admin';
 
@@ -143,6 +285,12 @@ export const ManagersView: React.FC<ManagersViewProps> = ({ currentUser, onStart
     const matchedUser = users.find(
       (u) => u.id === m.userId || u.email.trim().toLowerCase() === (m.email || '').trim().toLowerCase()
     );
+    const initialPerms: ManagerPermissions = m.permissions
+      ? { ...DEFAULT_MANAGER_PERMISSIONS, ...m.permissions }
+      : matchedUser?.permissions
+      ? { ...DEFAULT_MANAGER_PERMISSIONS, ...matchedUser.permissions }
+      : { ...DEFAULT_MANAGER_PERMISSIONS };
+
     setEditManager(m);
     setShowEditPassword(false);
     setEditFormData({
@@ -161,7 +309,8 @@ export const ManagersView: React.FC<ManagersViewProps> = ({ currentUser, onStart
       zipCode: m.zipCode || '',
       referralCode: m.referralCode || '',
       bio: m.bio || '',
-      auditReason: 'Super Admin updated affiliate manager details',
+      auditReason: 'Super Admin updated affiliate manager details & permissions',
+      permissions: initialPerms,
     });
   };
 
@@ -189,13 +338,14 @@ export const ManagersView: React.FC<ManagersViewProps> = ({ currentUser, onStart
         referralCode: editFormData.referralCode.trim(),
         referralUrl: `${getAppOrigin()}/?ref=${editFormData.referralCode.trim()}`,
         bio: editFormData.bio.trim(),
+        permissions: editFormData.permissions,
       },
       currentUser,
       editFormData.auditReason
     );
 
     if (res.success) {
-      showToast('success', `ম্যানেজার "${editFormData.name}"-এর তথ্য সফলভাবে আপডেট হয়েছে!`);
+      showToast('success', `ম্যানেজার "${editFormData.name}"-এর তথ্য ও পারমিশন সফলভাবে আপডেট হয়েছে!`);
       setEditManager(null);
       setManagers(getAllManagers());
       setUsers(getAllUsers());
@@ -258,12 +408,13 @@ export const ManagersView: React.FC<ManagersViewProps> = ({ currentUser, onStart
         telegram: addFormData.telegram.trim(),
         whatsapp: addFormData.whatsapp.trim(),
         bio: 'Affiliate Account Manager',
+        permissions: addFormData.permissions,
       },
       currentUser
     );
 
     if (res.success) {
-      showToast('success', `নতুন ম্যানেজার "${addFormData.name}" সফলভাবে যুক্ত করা হয়েছে!`);
+      showToast('success', `নতুন ম্যানেজার "${addFormData.name}" সফলভাবে পারমিশনসহ যুক্ত করা হয়েছে!`);
       setIsAddModalOpen(false);
       setAddFormData({
         name: '',
@@ -279,6 +430,7 @@ export const ManagersView: React.FC<ManagersViewProps> = ({ currentUser, onStart
         state: '',
         zipCode: '',
         status: 'active',
+        permissions: { ...DEFAULT_MANAGER_PERMISSIONS },
       });
       setManagers(getAllManagers());
       setUsers(getAllUsers());
@@ -562,6 +714,103 @@ export const ManagersView: React.FC<ManagersViewProps> = ({ currentUser, onStart
                     </button>
                   )}
                 </div>
+
+                {/* Manager Permission Indicators */}
+                <div className="pt-2.5 border-t border-slate-800/80 space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-slate-400 font-semibold flex items-center space-x-1.5">
+                      <Sliders className="w-3.5 h-3.5 text-purple-400" />
+                      <span>ম্যানেজার কন্ট্রোল পারমিশন:</span>
+                    </span>
+                    {(() => {
+                      const perms = m.permissions || DEFAULT_MANAGER_PERMISSIONS;
+                      const activeCount = Object.values(perms).filter(Boolean).length;
+                      const totalCount = MANAGER_PERMISSION_CONFIGS.length;
+                      return (
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold font-mono border ${
+                            activeCount === totalCount
+                              ? 'bg-emerald-950/70 border-emerald-500/40 text-emerald-300'
+                              : activeCount > 0
+                              ? 'bg-purple-950/70 border-purple-500/40 text-purple-300'
+                              : 'bg-rose-950/70 border-rose-500/40 text-rose-300'
+                          }`}
+                        >
+                          {activeCount}/{totalCount} ফিচার অ্যাক্টিভ
+                        </span>
+                      );
+                    })()}
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {(() => {
+                      const perms = m.permissions || DEFAULT_MANAGER_PERMISSIONS;
+                      return (
+                        <>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] border transition-colors ${
+                              perms.canApproveOffers
+                                ? 'bg-indigo-950/60 border-indigo-500/40 text-indigo-300'
+                                : 'bg-slate-950/60 border-slate-800 text-slate-600 line-through'
+                            }`}
+                            title={perms.canApproveOffers ? 'অফার অনুমোদন সক্রিয়' : 'অফার অনুমোদন বন্ধ'}
+                          >
+                            অফার অনুমোদন
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] border transition-colors ${
+                              perms.canApproveSmartlinks
+                                ? 'bg-amber-950/60 border-amber-500/40 text-amber-300'
+                                : 'bg-slate-950/60 border-slate-800 text-slate-600 line-through'
+                            }`}
+                            title={perms.canApproveSmartlinks ? 'স্মার্টলিঙ্ক অনুমোদন সক্রিয়' : 'স্মার্টলিঙ্ক অনুমোদন বন্ধ'}
+                          >
+                            স্মার্টলিঙ্ক অনুমোদন
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] border transition-colors ${
+                              perms.canManagePublishers
+                                ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
+                                : 'bg-slate-950/60 border-slate-800 text-slate-600 line-through'
+                            }`}
+                            title={perms.canManagePublishers ? 'পাবলিশার কন্ট্রোল সক্রিয়' : 'পাবলিশার কন্ট্রোল বন্ধ'}
+                          >
+                            পাবলিশার কন্ট্রোল
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] border transition-colors ${
+                              perms.canViewConversions
+                                ? 'bg-purple-950/60 border-purple-500/40 text-purple-300'
+                                : 'bg-slate-950/60 border-slate-800 text-slate-600 line-through'
+                            }`}
+                            title={perms.canViewConversions ? 'কনভার্সন ভিউ সক্রিয়' : 'কনভার্সন ভিউ বন্ধ'}
+                          >
+                            কনভার্সন
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] border transition-colors ${
+                              perms.canViewPayments
+                                ? 'bg-teal-950/60 border-teal-500/40 text-teal-300'
+                                : 'bg-slate-950/60 border-slate-800 text-slate-600 line-through'
+                            }`}
+                            title={perms.canViewPayments ? 'পেমেন্ট ভিউ সক্রিয়' : 'পেমেন্ট ভিউ বন্ধ'}
+                          >
+                            পেমেন্ট
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] border transition-colors ${
+                              perms.canAccessLiveChat
+                                ? 'bg-pink-950/60 border-pink-500/40 text-pink-300'
+                                : 'bg-slate-950/60 border-slate-800 text-slate-600 line-through'
+                            }`}
+                            title={perms.canAccessLiveChat ? 'লাইভ চ্যাট সক্রিয়' : 'লাইভ চ্যাট বন্ধ'}
+                          >
+                            লাইভ চ্যাট
+                          </span>
+                        </>
+                      );
+                    })()}
+                  </div>
+                </div>
               </div>
             );
           })
@@ -571,7 +820,7 @@ export const ManagersView: React.FC<ManagersViewProps> = ({ currentUser, onStart
       {/* ===================== EDIT MANAGER MODAL ===================== */}
       {editManager && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-xl w-full p-6 shadow-2xl animate-in zoom-in-95 my-4 max-h-[90vh] overflow-y-auto">
+          <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full p-6 shadow-2xl animate-in zoom-in-95 my-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <div className="flex items-center space-x-2">
                 <div className="p-2 rounded-xl bg-purple-500/20 text-purple-400">
@@ -803,6 +1052,82 @@ export const ManagersView: React.FC<ManagersViewProps> = ({ currentUser, onStart
                       className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-slate-200 focus:border-purple-500 focus:outline-none"
                     />
                   </div>
+                </div>
+              </div>
+
+              {/* SECTION: Manager Feature Permissions & Access Controls */}
+              <div className="space-y-3 p-3.5 bg-slate-950/80 rounded-xl border border-purple-500/30">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-gradient-to-r from-purple-950/50 via-slate-900 to-indigo-950/40 p-3 rounded-lg border border-purple-500/25">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center space-x-2">
+                      <Sliders className="w-4 h-4 text-purple-400 shrink-0" />
+                      <span className="text-xs font-bold text-white">
+                        ম্যানেজার কন্ট্রোল ও পারমিশন সিস্টেম (Feature Controls)
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-purple-200/80">
+                      অ্যাডমিন যা যা সিলেক্ট করবেন, এই ম্যানেজার শুধুমাত্র সেই সেই ফিচারগুলো নিয়ন্ত্রণ ও দেখতে পারবেন।
+                    </p>
+                  </div>
+                  <div className="flex items-center space-x-2 shrink-0 self-start sm:self-auto">
+                    <button
+                      type="button"
+                      onClick={() => toggleAllEditPermissions(true)}
+                      className="px-2.5 py-1 rounded-lg bg-purple-600/30 hover:bg-purple-600/50 border border-purple-500/40 text-purple-200 text-[10px] font-bold flex items-center space-x-1 transition-colors"
+                    >
+                      <CheckCheck className="w-3 h-3 text-purple-300" />
+                      <span>সব সিলেক্ট (All)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleAllEditPermissions(false)}
+                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-750 border border-slate-700 text-slate-300 text-[10px] font-bold transition-colors"
+                    >
+                      সব আনসিলেক্ট
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[320px] overflow-y-auto pr-1">
+                  {MANAGER_PERMISSION_CONFIGS.map((cfg) => {
+                    const isEnabled = Boolean(editFormData.permissions[cfg.key]);
+                    return (
+                      <label
+                        key={cfg.key}
+                        className={`flex items-start space-x-3 p-2.5 rounded-xl border cursor-pointer select-none transition-all ${
+                          isEnabled
+                            ? 'bg-purple-950/35 border-purple-500/40 shadow-sm shadow-purple-950/20'
+                            : 'bg-slate-950/60 border-slate-800 opacity-60 hover:opacity-90'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isEnabled}
+                          onChange={(e) =>
+                            setEditFormData((prev) => ({
+                              ...prev,
+                              permissions: {
+                                ...prev.permissions,
+                                [cfg.key]: e.target.checked,
+                              },
+                            }))
+                          }
+                          className="mt-0.5 w-4 h-4 rounded border-slate-700 bg-slate-900 text-purple-600 focus:ring-purple-500 shrink-0 cursor-pointer"
+                        />
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex items-center space-x-1.5">
+                            {cfg.icon}
+                            <span className={`text-[11px] font-bold truncate ${isEnabled ? 'text-white' : 'text-slate-400'}`}>
+                              {cfg.titleBn}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-slate-400 line-clamp-2 leading-tight">
+                            {cfg.descBn}
+                          </p>
+                        </div>
+                      </label>
+                    );
+                  })}
                 </div>
               </div>
 

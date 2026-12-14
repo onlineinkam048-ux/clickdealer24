@@ -550,9 +550,21 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
         </div>
       )}
 
-      {/* Admin Pending Smartlink Access Requests Panel */}
-      {isAdmin && (() => {
+      {/* Admin / Manager Pending Smartlink Access Requests Panel */}
+      {(() => {
+        const isSuperAdmin = currentUser.role === 'super_admin';
+        const isMgr = currentUser.role === 'manager';
+        const canApprove = isSuperAdmin || (isMgr && (currentUser.permissions?.canApproveSmartlinks ?? true));
+        if (!canApprove) return null;
+
         const pendingSlList = allUsers
+          .filter((u) => {
+            if (isSuperAdmin) return true;
+            if (isMgr) {
+              return u.assignedManagerId === currentUser.id || u.referredByManagerId === currentUser.id;
+            }
+            return false;
+          })
           .flatMap((u) =>
             (u.pendingSmartlinks || []).map((req) => ({
               user: u,
