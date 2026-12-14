@@ -542,8 +542,13 @@ function renderTrackingFallbackHtml(opts: {
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+
+  app.get('/healthz', (_req, res) => {
+    res.status(200).json({ ok: true, service: 'clickdealer-cpa-network' });
+  });
 
   // Helper to safely merge user lists by id & email without duplicating or resurrecting deleted users
   const mergeServerUsers = (
@@ -1529,7 +1534,12 @@ async function startServer() {
   });
 
   // 6. Vite Dev Middleware / Production Static Assets
-  const isProd = process.env.NODE_ENV === 'production';
+  const distDir = path.join(__dirname, 'dist');
+  const distIndexPath = path.join(distDir, 'index.html');
+  const isProd =
+    process.env.NODE_ENV === 'production' ||
+    (process.env.RENDER === 'true' && fs.existsSync(distIndexPath));
+
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -1538,10 +1548,13 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.join(__dirname, 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+      if (fs.existsSync(distIndexPath)) {
+        res.sendFile(distIndexPath);
+      } else {
+        res.status(503).send('Application build not found. Please run npm run build.');
+      }
     });
   }
 
