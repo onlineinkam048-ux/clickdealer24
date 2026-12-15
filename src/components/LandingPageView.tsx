@@ -23,6 +23,7 @@ import {
   getPublicNetworkStats,
   subscribeToStore,
 } from '../lib/storage';
+import { BrandName3D } from './BrandName3D';
 import { AuthModal } from './AuthModal';
 
 interface LandingPageViewProps {
@@ -181,9 +182,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                 />
               </span>
             ) : null}
-            <span>
-              CLICK<span className="text-[#9b72ff]">☄</span>DEALER
-            </span>
+            <BrandName3D name={brandName} size="lg" />
           </a>
 
           <button
@@ -325,29 +324,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
 
                 {/* Central Horizontal Bar with 3D Title */}
                 <div className="my-3 py-3 px-3 bg-black/45 border-y border-white/10 rounded-xl text-center backdrop-blur-sm shadow-inner">
-                  <div className="inline-flex items-center justify-center gap-1 sm:gap-2 text-2xl sm:text-4xl md:text-[38px] font-black uppercase tracking-wider select-none">
-                    <span
-                      className="text-[#2ee6a8]"
-                      style={{
-                        textShadow:
-                          '2px 2px 0px #064e3b, 4px 4px 0px #022c22, 0 0 20px rgba(46,230,168,0.6)',
-                      }}
-                    >
-                      CLICK
-                    </span>
-                    <span className="text-amber-400 drop-shadow-[0_0_12px_rgba(251,191,36,0.9)] text-2xl sm:text-3xl">
-                      ☄
-                    </span>
-                    <span
-                      className="text-[#facc15]"
-                      style={{
-                        textShadow:
-                          '2px 2px 0px #713f12, 4px 4px 0px #422006, 0 0 20px rgba(250,204,21,0.6)',
-                      }}
-                    >
-                      DEALER
-                    </span>
-                  </div>
+                  <BrandName3D name={brandName} size="hero" />
                 </div>
 
                 {/* Mirror Floor Reflection Section below (Inverted Upside Down matching picture) */}
@@ -359,10 +336,8 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                     WebkitMaskImage: 'linear-gradient(to top, rgba(0,0,0,1) 0%, rgba(0,0,0,0) 80%)',
                   }}
                 >
-                  <div className="inline-flex items-center justify-center gap-1 sm:gap-2 text-2xl sm:text-4xl md:text-[38px] font-black uppercase tracking-wider text-blue-300 blur-[0.6px]">
-                    <span className="text-[#2ee6a8]">CLICK</span>
-                    <span className="text-amber-400">☄</span>
-                    <span className="text-[#facc15]">DEALER</span>
+                  <div className="blur-[0.6px]">
+                    <BrandName3D name={brandName} size="hero" />
                   </div>
                   <div className="text-blue-200/60 text-xl sm:text-2xl font-extrabold tracking-wide mt-1 blur-[0.8px]">
                     Welcome to
@@ -450,7 +425,9 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                       className="w-10 h-10 rounded-xl object-cover border border-white/20"
                     />
                   )}
-                  <h2 className="text-[32px] font-bold text-white">{brandName}</h2>
+                  <h2 className="leading-tight">
+                    <BrandName3D name={brandName} size="lg" />
+                  </h2>
                 </div>
                 <p className="text-[#a9aec8] leading-[2] text-[15px]">
                   {brandName} একটি CPA মার্কেটিং নেটওয়ার্ক পরিচিতি প্ল্যাটফর্ম। আমরা বিজ্ঞাপনদাতা ও প্রকাশকদের জন্য অফার, ক্যাম্পেইন, যোগ্যতা এবং প্রয়োজনীয় তথ্য সহজভাবে উপস্থাপন করতে চাই। আমাদের কাছে স্বচ্ছতা, দায়িত্বশীল প্রচারণা এবং ব্যবহারকারীর আস্থা গুরুত্বপূর্ণ।
@@ -651,7 +628,9 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
         <div className="w-[90%] max-w-[1180px] mx-auto">
           <div className="grid grid-cols-1 md:grid-cols-[2fr_1fr_1fr] gap-[35px]">
             <div>
-              <h3 className="mb-[15px] text-lg font-bold">{brandName}</h3>
+              <h3 className="mb-[15px]">
+                <BrandName3D name={brandName} size="md" />
+              </h3>
               <p className="text-[#a9aec8] leading-[2] text-[14px]">
                 আধুনিক CPA মার্কেটিং ও ডিজিটাল ক্যাম্পেইন সম্পর্কিত তথ্যের একটি প্ল্যাটফর্ম।
               </p>

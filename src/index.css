@@ -12,6 +12,161 @@
   font-family: 'Baloo Da 2', 'Hind Siliguri', sans-serif;
 }
 
+.font-brand-display {
+  font-family: 'Outfit', 'Syne', 'Baloo Da 2', sans-serif;
+}
+
+@keyframes brandSheen {
+  0%, 100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+@keyframes brandHeroFloat {
+  0%, 100% {
+    transform: rotateX(7deg) translateY(0px);
+  }
+  50% {
+    transform: rotateX(4deg) translateY(-3px);
+  }
+}
+
+@keyframes brandCometPulse {
+  0%, 100% {
+    transform: translateY(0px) scale(1) rotate(0deg);
+    filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.55));
+  }
+  50% {
+    transform: translateY(-1.5px) scale(1.06) rotate(-6deg);
+    filter: drop-shadow(0 0 11px rgba(251, 191, 36, 0.85));
+  }
+}
+
+.brand-3d-wrap {
+  position: relative;
+  display: inline-grid;
+  place-items: center start;
+  perspective: 650px;
+  transform-style: preserve-3d;
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.brand-3d-wrap:hover {
+  transform: translateY(-1px) scale(1.015);
+}
+
+.brand-3d-layer {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.08em;
+  white-space: nowrap;
+}
+
+.brand-3d-depth {
+  pointer-events: none;
+  user-select: none;
+  z-index: 1;
+  transform: rotateX(7deg) translateY(1px);
+}
+
+.brand-3d-face {
+  position: relative;
+  z-index: 2;
+  transform: rotateX(7deg);
+}
+
+.brand-3d-hero .brand-3d-depth,
+.brand-3d-hero .brand-3d-face {
+  animation: brandHeroFloat 5.5s ease-in-out infinite;
+}
+
+.brand-3d-face-text,
+.brand-3d-face-primary {
+  background-image: linear-gradient(110deg, #f8fafc 0%, #99f6e4 24%, #ffffff 48%, #5eead4 72%, #e0f2fe 100%);
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: brandSheen 6.5s ease-in-out infinite;
+}
+
+.brand-3d-face-accent {
+  background-image: linear-gradient(110deg, #fef9c3 0%, #fde047 26%, #ffffff 48%, #fbbf24 70%, #fef08a 100%);
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: brandSheen 6.5s ease-in-out infinite;
+}
+
+.brand-3d-depth-text,
+.brand-3d-depth-text-primary {
+  color: #0f3d33;
+  text-shadow:
+    0 1px 0 #134e4a,
+    0 2px 0 #0f3d33,
+    0 3px 0 #092b24,
+    0 4px 0 #051b17,
+    0 6px 12px rgba(0, 0, 0, 0.7),
+    0 0 16px rgba(45, 212, 191, 0.24);
+}
+
+.brand-3d-depth-text-accent {
+  color: #5c3a06;
+  text-shadow:
+    0 1px 0 #784808,
+    0 2px 0 #5c3a06,
+    0 3px 0 #422704,
+    0 4px 0 #291702,
+    0 6px 12px rgba(0, 0, 0, 0.7),
+    0 0 16px rgba(251, 191, 36, 0.22);
+}
+
+.brand-3d-hero .brand-3d-depth-text,
+.brand-3d-hero .brand-3d-depth-text-primary {
+  text-shadow:
+    0 1px 0 #115e59,
+    0 2px 0 #134e4a,
+    0 3px 0 #0f3d33,
+    0 4px 0 #092b24,
+    0 5px 0 #051f1a,
+    0 6px 0 #031512,
+    0 10px 22px rgba(0, 0, 0, 0.85),
+    0 0 24px rgba(45, 212, 191, 0.32);
+}
+
+.brand-3d-hero .brand-3d-depth-text-accent {
+  text-shadow:
+    0 1px 0 #92560a,
+    0 2px 0 #784808,
+    0 3px 0 #5c3a06,
+    0 4px 0 #422704,
+    0 5px 0 #2e1b03,
+    0 6px 0 #1f1202,
+    0 10px 22px rgba(0, 0, 0, 0.85),
+    0 0 24px rgba(251, 191, 36, 0.3);
+}
+
+.brand-3d-comet-face {
+  display: inline-block;
+  color: #fbbf24;
+  font-size: 0.92em;
+  line-height: 1;
+  animation: brandCometPulse 4s ease-in-out infinite;
+}
+
+.brand-3d-comet-depth {
+  display: inline-block;
+  color: #422006;
+  font-size: 0.92em;
+  line-height: 1;
+  text-shadow: 0 2px 0 #422006, 0 4px 8px rgba(0, 0, 0, 0.75);
+}
+
 @keyframes cosmicFloat {
   0%, 100% {
     transform: translateY(0px) rotate(0deg);
@@ -25,9 +180,121 @@
   animation: cosmicFloat 4.5s ease-in-out infinite;
 }
 
+@keyframes singleAccountAuraPulse {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(0.995);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.008);
+  }
+}
+
+@keyframes singleAccountBorderSweep {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.single-account-glow-shell {
+  position: relative;
+  border-radius: 1.15rem;
+  padding: 2.5px;
+  background: linear-gradient(
+    120deg,
+    rgba(139, 92, 246, 0.92),
+    rgba(16, 185, 129, 0.85),
+    rgba(56, 189, 248, 0.85),
+    rgba(168, 85, 247, 0.92)
+  );
+  background-size: 260% 260%;
+  animation: singleAccountBorderSweep 5.5s ease-in-out infinite;
+  box-shadow:
+    0 0 22px rgba(139, 92, 246, 0.34),
+    0 0 36px rgba(16, 185, 129, 0.2),
+    0 12px 28px rgba(0, 0, 0, 0.38);
+  transition: box-shadow 220ms ease, transform 220ms ease;
+}
+
+.single-account-glow-shell::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 1.35rem;
+  background: linear-gradient(
+    120deg,
+    rgba(139, 92, 246, 0.36),
+    rgba(16, 185, 129, 0.28),
+    rgba(56, 189, 248, 0.26),
+    rgba(168, 85, 247, 0.36)
+  );
+  background-size: 240% 240%;
+  filter: blur(11px);
+  z-index: 0;
+  pointer-events: none;
+  animation:
+    singleAccountBorderSweep 5.5s ease-in-out infinite,
+    singleAccountAuraPulse 3.4s ease-in-out infinite;
+}
+
+.single-account-glow-shell > * {
+  position: relative;
+  z-index: 1;
+}
+
+.single-account-glow-shell:hover {
+  box-shadow:
+    0 0 28px rgba(139, 92, 246, 0.45),
+    0 0 42px rgba(16, 185, 129, 0.28),
+    0 14px 30px rgba(0, 0, 0, 0.44);
+}
+
+.single-account-glow-shell-checked {
+  background: linear-gradient(
+    120deg,
+    rgba(16, 185, 129, 0.95),
+    rgba(124, 58, 237, 0.9),
+    rgba(52, 211, 153, 0.95)
+  );
+  box-shadow:
+    0 0 26px rgba(16, 185, 129, 0.4),
+    0 0 40px rgba(124, 58, 237, 0.28),
+    0 14px 28px rgba(0, 0, 0, 0.42);
+}
+
+.single-account-glow-shell-error {
+  background: linear-gradient(
+    120deg,
+    rgba(244, 63, 94, 0.95),
+    rgba(251, 146, 60, 0.9),
+    rgba(225, 29, 72, 0.95)
+  );
+  box-shadow:
+    0 0 24px rgba(244, 63, 94, 0.48),
+    0 0 38px rgba(244, 63, 94, 0.25);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-cosmic-float {
+  .animate-cosmic-float,
+  .brand-3d-hero .brand-3d-depth,
+  .brand-3d-hero .brand-3d-face,
+  .brand-3d-face-text,
+  .brand-3d-face-primary,
+  .brand-3d-face-accent,
+  .brand-3d-comet-face,
+  .single-account-glow-shell,
+  .single-account-glow-shell::before {
     animation: none;
+  }
+  .brand-3d-wrap:hover {
+    transform: none;
   }
 }
 

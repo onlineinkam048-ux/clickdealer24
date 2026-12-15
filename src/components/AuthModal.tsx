@@ -19,6 +19,7 @@ import {
   Wrench,
   Clock,
   RefreshCw,
+  Lock,
 } from 'lucide-react';
 import { User as UserType } from '../types';
 import {
@@ -34,7 +35,10 @@ import {
   sanitizeExternalUrl,
   getVerticalCategories,
   subscribeToStore,
+  isClientDeviceLocked,
 } from '../lib/storage';
+import { getOrCreateClientDeviceInfo } from '../lib/device';
+import { BrandName3D } from './BrandName3D';
 
 export const PUBLISHER_VERTICAL_OPTIONS = [
   {
@@ -116,22 +120,77 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [isSendingOtp, setIsSendingOtp] = useState(false);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
 
+  const clientDevice = React.useMemo(() => getOrCreateClientDeviceInfo(), []);
+  const [lockedDeviceInfo, setLockedDeviceInfo] = useState<{
+    locked: boolean;
+    lockReason?: string;
+    lockedAt?: string;
+  } | null>(() => {
+    const localLock = isClientDeviceLocked(clientDevice.deviceId, clientDevice.hardwareHash);
+    return localLock
+      ? { locked: true, lockReason: localLock.lockReason, lockedAt: localLock.lockedAt }
+      : null;
+  });
+
+  const checkLiveDeviceLockStatus = React.useCallback(async () => {
+    const localLock = isClientDeviceLocked(clientDevice.deviceId, clientDevice.hardwareHash);
+    if (localLock) {
+      setLockedDeviceInfo({
+        locked: true,
+        lockReason: localLock.lockReason,
+        lockedAt: localLock.lockedAt,
+      });
+    }
+    try {
+      const qs = new URLSearchParams({
+        deviceId: clientDevice.deviceId,
+        hardwareHash: clientDevice.hardwareHash,
+      });
+      const res = await fetch(`/api/devices/status?${qs.toString()}`);
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      if (data?.success) {
+        if (data.locked) {
+          setLockedDeviceInfo({
+            locked: true,
+            lockReason: data.device?.lockReason,
+            lockedAt: data.device?.lockedAt,
+          });
+        } else {
+          setLockedDeviceInfo(null);
+        }
+      }
+    } catch {
+      // keep existing state when offline
+    }
+  }, [clientDevice.deviceId, clientDevice.hardwareHash]);
+
   React.useEffect(() => {
     const unsub = subscribeToStore(() => {
       setDynamicVerticals(getVerticalCategories());
       setSettings(getPlatformSettings());
+      const localLock = isClientDeviceLocked(clientDevice.deviceId, clientDevice.hardwareHash);
+      if (localLock) {
+        setLockedDeviceInfo({
+          locked: true,
+          lockReason: localLock.lockReason,
+          lockedAt: localLock.lockedAt,
+        });
+      }
     });
     return () => unsub();
-  }, []);
+  }, [clientDevice.deviceId, clientDevice.hardwareHash]);
 
   React.useEffect(() => {
     if (!isOpen && !isDedicatedPage) return;
     void pullServerEvents();
+    void checkLiveDeviceLockStatus();
     const timer = window.setInterval(() => {
       void pullServerEvents();
+      void checkLiveDeviceLockStatus();
     }, 4000);
     return () => window.clearInterval(timer);
-  }, [isOpen, isDedicatedPage]);
+  }, [isOpen, isDedicatedPage, checkLiveDeviceLockStatus]);
 
   React.useEffect(() => {
     if (initialMode) {
@@ -157,6 +216,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   // CRITICAL: Verticals are NOT pre-selected (empty by default as requested)
   const [selectedVerticals, setSelectedVerticals] = useState<string[]>([]);
   const [verticalError, setVerticalError] = useState(false);
+  const [agreedSingleAccount, setAgreedSingleAccount] = useState(false);
+  const [singleAccountError, setSingleAccountError] = useState(false);
   const [telegram, setTelegram] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
   const [referralCode, setReferralCode] = useState(() => {
@@ -208,6 +269,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setNotice('এখন ওয়েবসাইট আপডেট চলছে, একটু অপেক্ষা করুন। আপডেট চলাকালীন নতুন Register বন্ধ রয়েছে।');
       return;
     }
+    if (lockedDeviceInfo?.locked) {
+      setNotice(
+        'এই ডিভাইসটি অ্যাডমিন কর্তৃক লক করা হয়েছে। অ্যাডমিন আনলক না করা পর্যন্ত এই ডিভাইস দিয়ে নতুন অ্যাকাউন্ট তৈরি করা যাবে না।'
+      );
+      return;
+    }
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail || !cleanEmail.includes('@') || !cleanEmail.includes('.')) {
       setNotice('অনুগ্রহ করে প্রথমে একটি সঠিক ও ভ্যালিড জিমেইল লিখুন।');
@@ -221,9 +288,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       const res = await fetch('/api/auth/send-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: cleanEmail }),
+        body: JSON.stringify({
+          email: cleanEmail,
+          deviceId: clientDevice.deviceId,
+          hardwareHash: clientDevice.hardwareHash,
+        }),
       });
       const data = await res.json();
+      if (data?.code === 'DEVICE_LOCKED') {
+        setLockedDeviceInfo({
+          locked: true,
+          lockReason: data.error,
+        });
+        setNotice(data.error);
+        return;
+      }
       if (data.success) {
         setEmailOtpSent(true);
         if (data.devCode) {
@@ -245,6 +324,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setNotice('এখন ওয়েবসাইট আপডেট চলছে, একটু অপেক্ষা করুন। আপডেট চলাকালীন নতুন Register বন্ধ রয়েছে।');
       return;
     }
+    if (lockedDeviceInfo?.locked) {
+      setNotice(
+        'এই ডিভাইসটি অ্যাডমিন কর্তৃক লক করা হয়েছে। অ্যাডমিন আনলক না করা পর্যন্ত এই ডিভাইস দিয়ে নতুন অ্যাকাউন্ট তৈরি করা যাবে না।'
+      );
+      return;
+    }
     const cleanEmail = email.trim().toLowerCase();
     const cleanOtp = enteredOtp.trim();
     if (!cleanOtp) {
@@ -259,9 +344,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       const res = await fetch('/api/auth/verify-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: cleanEmail, code: cleanOtp }),
+        body: JSON.stringify({
+          email: cleanEmail,
+          code: cleanOtp,
+          deviceId: clientDevice.deviceId,
+          hardwareHash: clientDevice.hardwareHash,
+        }),
       });
       const data = await res.json();
+      if (data?.code === 'DEVICE_LOCKED') {
+        setLockedDeviceInfo({
+          locked: true,
+          lockReason: data.error,
+        });
+        setNotice(data.error);
+        return;
+      }
       if (data.success) {
         setEmailVerified(true);
         setNotice('✅ জিমেইল সফলভাবে ভেরিফাই হয়েছে!');
@@ -281,6 +379,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
     if (settings.maintenanceMode) {
       setNotice('এখন ওয়েবসাইট আপডেট চলছে, একটু অপেক্ষা করুন। আপডেট চলাকালীন কেউ Register বা Login করতে পারবেন না।');
+      return;
+    }
+
+    if (lockedDeviceInfo?.locked) {
+      setNotice(
+        'এই ডিভাইসটি অ্যাডমিন কর্তৃক লক করা হয়েছে। অ্যাডমিন আনলক না করা পর্যন্ত এই ডিভাইস দিয়ে নতুন অ্যাকাউন্ট তৈরি করা যাবে না।'
+      );
       return;
     }
 
@@ -307,6 +412,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     if (selectedVerticals.length === 0) {
       setVerticalError(true);
       setNotice('দয়া করে কমপক্ষে একটি ভার্টিক্যাল নির্বাচন করুন।');
+      return;
+    }
+
+    if (!agreedSingleAccount) {
+      setSingleAccountError(true);
+      setNotice('দয়া করে "শুধু একটি প্রকাশক অ্যাকাউন্ট" ঘরে টিক চিহ্ন দিন। টিক না দিলে অ্যাকাউন্ট রেজিস্টার হবে না।');
       return;
     }
 
@@ -380,6 +491,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         isOnline: true,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
+        deviceId: clientDevice.deviceId,
+        hardwareHash: clientDevice.hardwareHash,
+        deviceLabel: clientDevice.deviceLabel,
         statusReason:
           initialStatus === 'pending'
             ? resolvedManagerUserId
@@ -390,6 +504,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
       const regResult = await registerPublisherWithServer(newUser, cleanRef);
       if (!regResult.success || !regResult.user) {
+        if (regResult.code === 'DEVICE_LOCKED') {
+          setLockedDeviceInfo({
+            locked: true,
+            lockReason: regResult.error,
+          });
+        }
         setNotice(regResult.error || 'অ্যাকাউন্ট তৈরি করা যায়নি। আবার চেষ্টা করুন।');
         return;
       }
@@ -502,12 +622,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </div>
             )}
             <div className="text-left">
-              <span
-                className="block text-xl sm:text-2xl font-extrabold tracking-wider bg-gradient-to-r from-white via-rose-200 to-emerald-300 bg-clip-text text-transparent"
-                style={{ fontFamily: "'Syne', 'Plus Jakarta Sans', sans-serif" }}
-              >
-                {settings.brandName || 'CLICKDEALER'}
-              </span>
+              <div className="mb-0.5">
+                <BrandName3D name={settings.brandName || 'CLICK☄DEALER'} size="lg" />
+              </div>
               <span className="block text-[10px] text-white/60 tracking-wide">
                 {settings.brandTagline || 'Performance Affiliate Network'}
               </span>
@@ -643,6 +760,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
               )}
 
+              {/* Device Locked Banner on Register */}
+              {mode === 'register' && lockedDeviceInfo?.locked && (
+                <div className="mb-4 p-4 rounded-2xl bg-rose-950/75 border-2 border-rose-500/60 text-xs text-rose-100 shadow-[0_0_24px_rgba(244,63,94,0.3)] flex items-start gap-3">
+                  <div className="p-2 rounded-xl bg-rose-500/20 text-rose-300 shrink-0 mt-0.5">
+                    <Lock className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-extrabold text-rose-200 text-[13px] font-bengali-fancy">
+                      এই ডিভাইসটি অ্যাডমিন কর্তৃক লক করা হয়েছে
+                    </p>
+                    <p className="text-[11.5px] text-rose-100/90 mt-1 leading-relaxed font-bengali-fancy">
+                      অ্যাডমিন আনলক না করা পর্যন্ত এই ডিভাইস দিয়ে আর কোনো নতুন অ্যাকাউন্ট রেজিস্টার করা যাবে না।
+                    </p>
+                    {lockedDeviceInfo.lockReason && (
+                      <p className="text-[10.5px] text-amber-200/90 mt-1 font-bengali-fancy">
+                        কারণ: {lockedDeviceInfo.lockReason}
+                      </p>
+                    )}
+                    <p className="text-[10px] text-white/55 font-mono mt-1.5">
+                      Device ID: {clientDevice.deviceId}
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {/* REGISTER FORM (All existing options preserved, compact narrow layout) */}
               {mode === 'register' && (
             <form onSubmit={handleRegister} className="space-y-3.5">
@@ -753,8 +895,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     <button
                       type="button"
                       onClick={handleSendOtp}
-                      disabled={isSendingOtp}
-                      className="px-4 py-2.5 bg-gradient-to-r from-red-600 to-emerald-600 hover:brightness-110 text-white font-bold rounded-xl whitespace-nowrap shrink-0 cursor-pointer text-[11px] shadow-[0_4px_14px_rgba(16,185,129,0.3)] transition-all disabled:opacity-60"
+                      disabled={isSendingOtp || Boolean(lockedDeviceInfo?.locked)}
+                      className="px-4 py-2.5 bg-gradient-to-r from-red-600 to-emerald-600 hover:brightness-110 text-white font-bold rounded-xl whitespace-nowrap shrink-0 cursor-pointer text-[11px] shadow-[0_4px_14px_rgba(16,185,129,0.3)] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       {isSendingOtp
                         ? 'পাঠানো হচ্ছে...'
@@ -993,14 +1135,96 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 />
               </div>
 
+              {/* Single Publisher Account Confirmation Box with Glowing Outer Perimeter Effect */}
+              {(() => {
+                const siteBrandName = (settings.brandName || 'CLICK☄DEALER').trim();
+                const toggleSingleAccountAgreement = () => {
+                  setAgreedSingleAccount((prev) => {
+                    const next = !prev;
+                    if (next) {
+                      setSingleAccountError(false);
+                    }
+                    return next;
+                  });
+                };
+
+                return (
+                  <div
+                    className={`single-account-glow-shell ${
+                      singleAccountError && !agreedSingleAccount
+                        ? 'single-account-glow-shell-error'
+                        : agreedSingleAccount
+                        ? 'single-account-glow-shell-checked'
+                        : ''
+                    }`}
+                  >
+                    <div
+                      onClick={toggleSingleAccountAgreement}
+                      className={`rounded-2xl p-4 sm:p-4.5 border-2 transition-all cursor-pointer select-none ${
+                        singleAccountError && !agreedSingleAccount
+                          ? 'bg-[#fff5f6] border-rose-500'
+                          : agreedSingleAccount
+                          ? 'bg-[#f4f0ff] border-[#6d28d9]'
+                          : 'bg-[#f5f2ff] border-[#6d28d9] hover:bg-[#eee8ff]'
+                      }`}
+                    >
+                      <div className="flex items-start gap-3">
+                        <button
+                          type="button"
+                          role="checkbox"
+                          aria-checked={agreedSingleAccount}
+                          aria-label="শুধু একটি প্রকাশক অ্যাকাউন্ট — একমত হলে আগে এই ঘরে টিক দিন"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleSingleAccountAgreement();
+                          }}
+                          className={`mt-0.5 w-9 h-9 rounded-[10px] border-[2.5px] flex items-center justify-center shrink-0 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#6d28d9]/50 ${
+                            agreedSingleAccount
+                              ? 'bg-[#6d28d9] border-[#6d28d9] text-white shadow-[0_4px_12px_rgba(109,40,217,0.4)] scale-[1.03]'
+                              : 'bg-white border-[#6d28d9] text-transparent hover:bg-[#ede9fe]'
+                          }`}
+                        >
+                          <Check className="w-5 h-5 stroke-[3.5]" />
+                        </button>
+                        <div className="min-w-0">
+                          <span className="block text-[15px] sm:text-[16px] font-extrabold text-[#1f2937] leading-snug font-bengali-fancy">
+                            শুধু একটি প্রকাশক অ্যাকাউন্ট
+                          </span>
+                          <span className="block text-[13.5px] sm:text-[14.5px] font-bold text-[#6d28d9] leading-snug mt-0.5 font-bengali-fancy">
+                            একমত হলে আগে এই ঘরে টিক দিন।
+                          </span>
+                        </div>
+                      </div>
+                      <p className="mt-3 text-[12.5px] sm:text-[13px] leading-[1.68] text-[#1f2937] font-medium font-bengali-fancy">
+                        আমি নিশ্চিত করছি যে আমার আগে থেকেই অন্য কোনো{' '}
+                        <span className="font-bold text-[#4c1d95]">{siteBrandName}</span>{' '}
+                        প্রকাশক অ্যাকাউন্ট নেই। এই অ্যাকাউন্টটি ডুপ্লিকেট হিসেবে শনাক্ত হলে, আমি সম্মত আছি যে আমার সব অ্যাকাউন্ট নিষিদ্ধ করা হবে এবং আমার অন্য প্রকাশক অ্যাকাউন্টগুলোর সব অপরিশোধিত উপার্জন বাজেয়াপ্ত হবে।
+                      </p>
+                      {singleAccountError && !agreedSingleAccount && (
+                        <p className="mt-2 text-[11px] font-bold text-rose-600 flex items-center gap-1 font-bengali-fancy">
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>টিক চিহ্ন না দিলে অ্যাকাউন্ট রেজিস্টার হবে না।</span>
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* Submit CTA Button */}
               <button
                 type="submit"
-                disabled={isSubmitting || !emailVerified}
-                className="w-full mt-1 py-3 rounded-xl font-bold text-xs uppercase tracking-[1.2px] text-white bg-gradient-to-r from-red-600 via-rose-600 to-emerald-600 hover:brightness-110 shadow-[0_8px_22px_rgba(16,185,129,0.35)] hover:-translate-y-0.5 disabled:opacity-50 disabled:hover:translate-y-0 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                disabled={isSubmitting || !emailVerified || !agreedSingleAccount || Boolean(lockedDeviceInfo?.locked)}
+                className="w-full mt-1 py-3 rounded-xl font-bold text-xs uppercase tracking-[1.2px] text-white bg-gradient-to-r from-red-600 via-rose-600 to-emerald-600 hover:brightness-110 shadow-[0_8px_22px_rgba(16,185,129,0.35)] hover:-translate-y-0.5 disabled:opacity-50 disabled:hover:translate-y-0 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2 cursor-pointer"
                 style={{ fontFamily: "'Syne', 'Plus Jakarta Sans', sans-serif" }}
               >
-                <span>{isSubmitting ? 'অ্যাকাউন্ট তৈরি হচ্ছে...' : 'অ্যাকাউন্ট রেজিস্টার করুন'}</span>
+                <span>
+                  {lockedDeviceInfo?.locked
+                    ? 'ডিভাইস লক করা আছে (Locked by Admin)'
+                    : isSubmitting
+                    ? 'অ্যাকাউন্ট তৈরি হচ্ছে...'
+                    : 'অ্যাকাউন্ট রেজিস্টার করুন'}
+                </span>
                 <ArrowRight className="w-4 h-4" />
               </button>
 

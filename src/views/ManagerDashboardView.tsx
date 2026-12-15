@@ -310,8 +310,8 @@ export const ManagerDashboardView: React.FC<ManagerDashboardViewProps> = ({
       />
 
       {/* Referral Invite Link Bar */}
-      <div className="p-4 rounded-2xl bg-gradient-to-r from-purple-950/40 via-slate-900 to-indigo-950/40 border border-purple-500/30 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-md">
-        <div>
+      <div className="p-4 rounded-2xl bg-gradient-to-r from-purple-950/40 via-slate-900 to-indigo-950/40 border border-purple-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md">
+        <div className="min-w-0">
           <h4 className="text-xs font-bold text-white uppercase tracking-wider">
             Your Affiliate Recruitment Link
           </h4>
@@ -319,12 +319,12 @@ export const ManagerDashboardView: React.FC<ManagerDashboardViewProps> = ({
             Publishers registering via this link are permanently bound to your manager account.
           </p>
         </div>
-        <div className="flex items-center space-x-2 w-full sm:w-auto">
+        <div className="flex items-center space-x-2 w-full sm:w-auto min-w-0">
           <input
             type="text"
             readOnly
             value={currentManager?.referralUrl || ''}
-            className="flex-1 sm:w-64 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-xs font-mono text-purple-300"
+            className="min-w-0 flex-1 sm:w-64 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-xs font-mono text-purple-300"
           />
           <button
             onClick={handleCopyInvite}
@@ -385,7 +385,7 @@ export const ManagerDashboardView: React.FC<ManagerDashboardViewProps> = ({
 
         {/* Filter & Search Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-slate-950/60 rounded-xl border border-slate-800">
-          <div className="flex-1 min-w-[200px] relative">
+          <div className="w-full sm:flex-1 sm:min-w-[200px] min-w-0 relative">
             <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400" />
             <input
               type="text"

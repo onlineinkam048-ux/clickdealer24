@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Hourglass, Send, MessageCircle } from 'lucide-react';
 import { User } from '../types';
 import { getPlatformSettings, getAllManagers, getAllUsers, subscribeToStore } from '../lib/storage';
+import { BrandName3D } from '../components/BrandName3D';
 
 interface PendingAccountViewProps {
   currentUser: User;
@@ -68,9 +69,7 @@ export const PendingAccountView: React.FC<PendingAccountViewProps> = ({
         ) : (
           <span className="text-2xl">☄</span>
         )}
-        <span className="text-xl font-black tracking-wider text-white">
-          {settings.brandName || 'CLICKDEALER'}
-        </span>
+        <BrandName3D name={settings.brandName || 'CLICK☄DEALER'} size="lg" />
       </div>
 
       {/* Main Review Card — EXACT MATCH to reference screenshot */}

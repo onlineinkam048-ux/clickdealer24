@@ -43,6 +43,7 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(() => getAuthenticatedUser());
   const [activeView, setActiveView] = useState<string>('dashboard');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
   // Modals
   const [isContactModalOpen, setIsContactModalOpen] = useState(false);
@@ -173,6 +174,7 @@ export default function App() {
     setAuthPageMode('login');
     setAuthModalMode('login');
     setIsAuthModalOpen(false);
+    setIsMobileSidebarOpen(false);
   };
 
   const renderActiveView = () => {
@@ -386,41 +388,51 @@ export default function App() {
   }
 
   return (
-    <div className="h-screen bg-[#0b0f19] text-slate-100 flex flex-col antialiased selection:bg-indigo-600 selection:text-white overflow-hidden">
+    <div className="h-dvh min-h-screen bg-[#0b0f19] text-slate-100 flex flex-col antialiased selection:bg-indigo-600 selection:text-white overflow-hidden">
       {/* Top Navbar spans 100% full width at the very top */}
       <Navbar
         currentUser={currentUser}
         onOpenContactModal={() => setIsContactModalOpen(true)}
         onOpenSearchModal={() => setIsSearchModalOpen(true)}
         onOpenAuthModal={() => setIsAuthModalOpen(true)}
-        onSelectView={(v) => setActiveView(v)}
+        onSelectView={(v) => {
+          setActiveView(v);
+          setIsMobileSidebarOpen(false);
+        }}
+        isMobileSidebarOpen={isMobileSidebarOpen}
+        onToggleMobileSidebar={() => setIsMobileSidebarOpen((prev) => !prev)}
       />
 
       {/* Main Container below Navbar */}
-      <div className="flex flex-1 overflow-hidden">
-        {/* Left Sidebar containing Admin Photo, Name, and Details under the Navbar */}
+      <div className="flex flex-1 min-h-0 min-w-0 overflow-hidden relative">
+        {/* Left Sidebar containing Admin Photo, Name, and Details under the Navbar (Slide-over Drawer on Mobile) */}
         <Sidebar
           currentUser={currentUser}
           activeView={activeView}
           onSelectView={(v) => {
             setDirectChatUserId(undefined);
             setActiveView(v);
+            setIsMobileSidebarOpen(false);
           }}
           isCollapsed={isSidebarCollapsed}
           onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
           onLogout={handleLogout}
           onOpenContactModal={() => setIsContactModalOpen(true)}
+          onOpenSearchModal={() => setIsSearchModalOpen(true)}
+          isMobileOpen={isMobileSidebarOpen}
+          onCloseMobile={() => setIsMobileSidebarOpen(false)}
           onStartChatWithAdmin={() => {
             const admin = getAllUsers().find((u) => u.role === 'super_admin');
             if (admin) {
               setDirectChatUserId(admin.id);
               setActiveView('live_chat');
+              setIsMobileSidebarOpen(false);
             }
           }}
         />
 
         {/* View Content Canvas */}
-        <main className="flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6 w-full">
+        <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-3 sm:p-4 lg:p-6 w-full">
           {renderActiveView()}
         </main>
       </div>

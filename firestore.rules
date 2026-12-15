@@ -119,10 +119,11 @@ service cloud.firestore {
           'password', 'role', 'status', 'avatar', 'accountType', 'country',
           'city', 'state', 'address', 'zipCode', 'phone', 'website',
           'trafficSource', 'verticals', 'telegram', 'whatsapp', 'bio',
-          'referralCode', 'referredByManagerId', 'assignedManagerId', 'balance',
+          'referralCode', 'referredByManagerId', 'assignedManagerId', 'deviceId',
+          'hardwareHash', 'deviceLabel', 'registrationIp', 'balance',
           'isOnline', 'statusReason', 'isSoftDeleted', 'approvedOffers',
           'pendingOffers', 'approvedSmartlinks', 'pendingSmartlinks',
-          'joinedAt', 'createdAt', 'updatedAt'
+          'permissions', 'joinedAt', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isOptionalBoundedString(data, 'firebaseUid', 128) &&
@@ -149,11 +150,16 @@ service cloud.firestore {
         isOptionalBoundedString(data, 'referralCode', 64) &&
         isOptionalBoundedString(data, 'referredByManagerId', 128) &&
         isOptionalBoundedString(data, 'assignedManagerId', 128) &&
+        isOptionalBoundedString(data, 'deviceId', 128) &&
+        isOptionalBoundedString(data, 'hardwareHash', 128) &&
+        isOptionalBoundedString(data, 'deviceLabel', 160) &&
+        isOptionalBoundedString(data, 'registrationIp', 64) &&
         isOptionalBoundedString(data, 'statusReason', 500) &&
         isOptionalBool(data, 'isOnline') &&
         isOptionalBool(data, 'isSoftDeleted') &&
         isOptionalBoundedString(data, 'joinedAt', 64) &&
         (!('balance' in data) || data.balance is map) &&
+        (!('permissions' in data) || data.permissions is map) &&
         isValidShortArray(data, 'verticals', 40) &&
         isValidShortArray(data, 'approvedOffers', 500) &&
         isValidShortArray(data, 'approvedSmartlinks', 500) &&
@@ -170,7 +176,7 @@ service cloud.firestore {
           'password', 'photo', 'telegram', 'whatsapp', 'phone', 'country',
           'city', 'state', 'address', 'zipCode', 'bio', 'referralCode',
           'referralUrl', 'assignedPublisherCount', 'status', 'totalTeamRevenue',
-          'createdAt', 'updatedAt'
+          'permissions', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.userId) &&
@@ -194,6 +200,7 @@ service cloud.firestore {
         isOptionalNumber(data, 'assignedPublisherCount') &&
         isOptionalNumber(data, 'totalTeamRevenue') &&
         data.status in ['active', 'pending', 'suspended', 'rejected'] &&
+        (!('permissions' in data) || data.permissions is map) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -254,12 +261,13 @@ service cloud.firestore {
           'fallbackUrl', 'epc', 'cr', 'activeOfferCount', 'status',
           'description', 'termsAndConditions', 'trackingUrlTemplate', 'image',
           'totalClicks', 'totalConversions', 'totalRevenue', 'externalBaseUrl',
-          'requiresApplication', 'recordedAt', 'createdAt', 'updatedAt'
+          'approvalMode', 'requiresApplication', 'recordedAt', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         data.smartlinkCode is string && data.smartlinkCode.size() >= 1 && data.smartlinkCode.size() <= 64 &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
         data.status in ['active', 'paused', 'archived'] &&
+        (!('approvalMode' in data) || data.approvalMode in ['instant', 'manual', 'auto_period']) &&
         isOptionalBoundedString(data, 'vertical', 100) &&
         isOptionalBoundedString(data, 'payoutModel', 64) &&
         isOptionalBoundedString(data, 'fallbackUrl', 1500) &&
@@ -383,7 +391,7 @@ service cloud.firestore {
     function isValidSavedMethod(data) {
       return data.keys().hasAll(['id', 'userId', 'method', 'accountTitle', 'status', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly([
-          'id', 'userId', 'publisherUid', 'userName', 'userRole', 'method',
+          'id', 'userId', 'publisherUid', 'managerId', 'userName', 'userRole', 'method',
           'accountTitle', 'accountDetails', 'mobileAccountType', 'mobileNumber',
           'bankDetails', 'cryptoAddress', 'wireDetails', 'isDefault', 'status',
           'adminNote', 'rejectionReason', 'recordedAt', 'reviewedAt', 'reviewedBy',
@@ -395,6 +403,7 @@ service cloud.firestore {
         isBoundedString(data.accountTitle, 160) &&
         data.status in ['pending', 'approved', 'rejected'] &&
         isOptionalBoundedString(data, 'publisherUid', 128) &&
+        isOptionalBoundedString(data, 'managerId', 128) &&
         isOptionalBoundedString(data, 'userName', 160) &&
         isOptionalBoundedString(data, 'userRole', 32) &&
         isOptionalBoundedString(data, 'accountDetails', 500) &&
@@ -525,6 +534,32 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidTrackedDevice(data) {
+      return data.keys().hasAll(['id', 'hardwareHash', 'locked', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'hardwareHash', 'deviceLabel', 'lastIp',
+          'userIds', 'userEmails', 'accountCount',
+          'locked', 'lockedAt', 'lockedBy', 'lockReason',
+          'blockedAttempts', 'lastSeenAt', 'recordedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.hardwareHash is string && data.hardwareHash.size() >= 1 && data.hardwareHash.size() <= 128 &&
+        data.locked is bool &&
+        isOptionalBoundedString(data, 'deviceLabel', 160) &&
+        isOptionalBoundedString(data, 'lastIp', 64) &&
+        isValidShortArray(data, 'userIds', 200) &&
+        isValidShortArray(data, 'userEmails', 200) &&
+        isOptionalNumber(data, 'accountCount') &&
+        isOptionalBoundedString(data, 'lockedAt', 64) &&
+        isOptionalBoundedString(data, 'lockedBy', 160) &&
+        isOptionalBoundedString(data, 'lockReason', 500) &&
+        isOptionalNumber(data, 'blockedAttempts') &&
+        isOptionalBoundedString(data, 'lastSeenAt', 64) &&
+        isOptionalBoundedString(data, 'recordedAt', 64) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // ==================== COLLECTION RULES ====================
 
     // Connection health check path (only requires sign-in, never public write)
@@ -598,10 +633,11 @@ service cloud.firestore {
           'password', 'role', 'status', 'avatar', 'accountType', 'country',
           'city', 'state', 'address', 'zipCode', 'phone', 'website',
           'trafficSource', 'verticals', 'telegram', 'whatsapp', 'bio',
-          'referralCode', 'referredByManagerId', 'assignedManagerId', 'balance',
+          'referralCode', 'referredByManagerId', 'assignedManagerId', 'deviceId',
+          'hardwareHash', 'deviceLabel', 'registrationIp', 'balance',
           'isOnline', 'statusReason', 'isSoftDeleted', 'approvedOffers',
           'pendingOffers', 'approvedSmartlinks', 'pendingSmartlinks',
-          'joinedAt', 'updatedAt'
+          'permissions', 'joinedAt', 'updatedAt'
         ]);
       allow delete: if isValidId(userId) && isAdmin();
     }
@@ -626,7 +662,7 @@ service cloud.firestore {
           'firebaseUid', 'accountNumber', 'name', 'email', 'password',
           'photo', 'telegram', 'whatsapp', 'phone', 'country', 'city',
           'state', 'address', 'zipCode', 'bio', 'referralCode', 'referralUrl',
-          'assignedPublisherCount', 'status', 'totalTeamRevenue', 'updatedAt'
+          'assignedPublisherCount', 'status', 'totalTeamRevenue', 'permissions', 'updatedAt'
         ]);
       allow delete: if isValidId(managerId) && isAdmin();
     }
@@ -679,7 +715,7 @@ service cloud.firestore {
           'fallbackUrl', 'epc', 'cr', 'activeOfferCount', 'status',
           'description', 'termsAndConditions', 'trackingUrlTemplate', 'image',
           'totalClicks', 'totalConversions', 'totalRevenue', 'externalBaseUrl',
-          'requiresApplication', 'recordedAt', 'updatedAt'
+          'approvalMode', 'requiresApplication', 'recordedAt', 'updatedAt'
         ]);
       allow delete: if isValidId(smartlinkId) && isAdmin();
     }
@@ -769,7 +805,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'userName', 'userRole', 'method', 'accountTitle', 'accountDetails',
+          'userName', 'userRole', 'managerId', 'method', 'accountTitle', 'accountDetails',
           'mobileAccountType', 'mobileNumber', 'bankDetails', 'cryptoAddress',
           'wireDetails', 'status', 'isDefault', 'adminNote', 'rejectionReason',
           'reviewedAt', 'reviewedBy', 'updatedAt'
@@ -880,6 +916,27 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'updatedAt']);
         allow delete: if isValidId(messageId) && isAdmin();
       }
+    }
+
+    // Tracked Devices & Admin Device Lock Registry
+    match /devices/{deviceId} {
+      allow get: if isValidId(deviceId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(deviceId) && isAdmin() &&
+        isValidTrackedDevice(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(deviceId) && isAdmin() &&
+        isValidTrackedDevice(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'hardwareHash', 'deviceLabel', 'lastIp', 'userIds', 'userEmails',
+          'accountCount', 'locked', 'lockedAt', 'lockedBy', 'lockReason',
+          'blockedAttempts', 'lastSeenAt', 'recordedAt', 'updatedAt'
+        ]);
+      allow delete: if isValidId(deviceId) && isAdmin();
     }
   }
 }

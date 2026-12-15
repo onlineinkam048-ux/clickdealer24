@@ -1405,6 +1405,82 @@ export const ManagersView: React.FC<ManagersViewProps> = ({ currentUser, onStart
                 </div>
               </div>
 
+              {/* SECTION 4: Manager Permissions Matrix */}
+              <div className="space-y-3 p-3.5 bg-slate-950/80 rounded-xl border border-purple-500/30 pt-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-gradient-to-r from-purple-950/50 via-slate-900 to-indigo-950/40 p-3 rounded-lg border border-purple-500/25">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center space-x-2">
+                      <Sliders className="w-4 h-4 text-purple-400 shrink-0" />
+                      <span className="text-xs font-bold text-white">
+                        ম্যানেজার কন্ট্রোল ও পারমিশন সিস্টেম (Feature Controls)
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-purple-200/80">
+                      অ্যাডমিন যা যা সিলেক্ট করবেন, এই ম্যানেজার শুধুমাত্র সেই সেই ফিচারগুলো নিয়ন্ত্রণ ও দেখতে পারবেন।
+                    </p>
+                  </div>
+                  <div className="flex items-center space-x-2 shrink-0 self-start sm:self-auto">
+                    <button
+                      type="button"
+                      onClick={() => toggleAllAddPermissions(true)}
+                      className="px-2.5 py-1 rounded-lg bg-purple-600/30 hover:bg-purple-600/50 border border-purple-500/40 text-purple-200 text-[10px] font-bold flex items-center space-x-1 transition-colors"
+                    >
+                      <CheckCheck className="w-3 h-3 text-purple-300" />
+                      <span>সব সিলেক্ট (All)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleAllAddPermissions(false)}
+                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-750 border border-slate-700 text-slate-300 text-[10px] font-bold transition-colors"
+                    >
+                      সব আনসিলেক্ট
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[260px] overflow-y-auto pr-1">
+                  {MANAGER_PERMISSION_CONFIGS.map((cfg) => {
+                    const isEnabled = Boolean(addFormData.permissions[cfg.key]);
+                    return (
+                      <label
+                        key={cfg.key}
+                        className={`flex items-start space-x-3 p-2.5 rounded-xl border cursor-pointer select-none transition-all ${
+                          isEnabled
+                            ? 'bg-purple-950/35 border-purple-500/40 shadow-sm shadow-purple-950/20'
+                            : 'bg-slate-950/60 border-slate-800 opacity-60 hover:opacity-90'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isEnabled}
+                          onChange={(e) =>
+                            setAddFormData((prev) => ({
+                              ...prev,
+                              permissions: {
+                                ...prev.permissions,
+                                [cfg.key]: e.target.checked,
+                              },
+                            }))
+                          }
+                          className="mt-0.5 w-4 h-4 rounded border-slate-700 bg-slate-900 text-purple-600 focus:ring-purple-500 shrink-0 cursor-pointer"
+                        />
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex items-center space-x-1.5">
+                            {cfg.icon}
+                            <span className={`text-[11px] font-bold truncate ${isEnabled ? 'text-white' : 'text-slate-400'}`}>
+                              {cfg.titleBn}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-slate-400 line-clamp-2 leading-tight">
+                            {cfg.descBn}
+                          </p>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="flex items-center justify-end space-x-2.5 pt-4 border-t border-slate-800">
                 <button
                   type="button"

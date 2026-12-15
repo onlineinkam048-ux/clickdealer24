@@ -114,6 +114,7 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
   const [formImage, setFormImage] = useState('');
   const [formExternalUrl, setFormExternalUrl] = useState('');
   const [formStatus, setFormStatus] = useState<'active' | 'paused'>('active');
+  const [formApprovalMode, setFormApprovalMode] = useState<'instant' | 'manual'>('manual');
 
   // Delete modal
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -126,6 +127,9 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
   const [requestSuccessNotice, setRequestSuccessNotice] = useState<string | null>(null);
 
   const isAdmin = liveUser.role === 'super_admin';
+  const hasAssignedManager =
+    liveUser.role === 'publisher' &&
+    Boolean(liveUser.assignedManagerId || liveUser.referredByManagerId);
 
   const [clicks, setClicks] = useState<TrackingClick[]>(() => getAllClicks());
   const [conversions, setConversions] = useState<Conversion[]>(() => getAllConversions());
@@ -281,6 +285,7 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
     setFormImage('https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=600&auto=format&fit=crop&q=80');
     setFormExternalUrl('');
     setFormStatus('active');
+    setFormApprovalMode('manual');
     setIsEditorOpen(true);
   };
 
@@ -304,6 +309,7 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
     setFormImage(sl.image || '');
     setFormExternalUrl(sl.externalBaseUrl || '');
     setFormStatus(sl.status === 'paused' ? 'paused' : 'active');
+    setFormApprovalMode(sl.approvalMode === 'instant' || sl.requiresApplication === false ? 'instant' : 'manual');
     setIsEditorOpen(true);
   };
 
@@ -355,7 +361,8 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
         cr: parseFloat(formCr) || 7.0,
         activeOfferCount: parseInt(formOfferCount, 10) || 20,
         status: formStatus,
-        requiresApplication: true,
+        approvalMode: formApprovalMode,
+        requiresApplication: formApprovalMode !== 'instant',
         description: formDescription.trim(),
         termsAndConditions: formTerms.trim(),
         image: formImage.trim() || undefined,
@@ -383,7 +390,11 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
   };
 
   const openSmartlinkLinkModal = (sl: Smartlink) => {
-    const isSlApproved = isAdmin || (liveUser.approvedSmartlinks || []).includes(sl.id);
+    const isSlApproved =
+      isAdmin ||
+      sl.approvalMode === 'instant' ||
+      sl.requiresApplication === false ||
+      (liveUser.approvedSmartlinks || []).includes(sl.id);
     if (!isSlApproved) {
       setActiveSmartlinkForRequest(sl);
       return;
@@ -397,7 +408,11 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
     if (activeSmartlinkForRequest) {
       requestSmartlinkAccess(liveUser.id, activeSmartlinkForRequest.id, requestMessage);
       setRequestSuccessNotice(
-        `Request submitted for ${activeSmartlinkForRequest.name}! Waiting for Admin approval.`
+        `Request submitted for ${activeSmartlinkForRequest.name}! ${
+          hasAssignedManager
+            ? 'আপনার ম্যানেজারের অনুমোদনের (Manager Approval) জন্য অপেক্ষমান।'
+            : 'Waiting for Admin approval.'
+        }`
       );
       setActiveSmartlinkForRequest(null);
       setRequestMessage('');
@@ -552,16 +567,24 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
 
       {/* Admin / Manager Pending Smartlink Access Requests Panel */}
       {(() => {
-        const isSuperAdmin = currentUser.role === 'super_admin';
-        const isMgr = currentUser.role === 'manager';
-        const canApprove = isSuperAdmin || (isMgr && (currentUser.permissions?.canApproveSmartlinks ?? true));
+        const isSuperAdmin = liveUser.role === 'super_admin';
+        const isMgr = liveUser.role === 'manager';
+        const canApprove = isSuperAdmin || (isMgr && (liveUser.permissions?.canApproveSmartlinks ?? true));
         if (!canApprove) return null;
 
         const pendingSlList = allUsers
           .filter((u) => {
-            if (isSuperAdmin) return true;
+            if (isSuperAdmin) {
+              return (
+                u.role === 'manager' ||
+                (u.role === 'publisher' && !u.assignedManagerId && !u.referredByManagerId)
+              );
+            }
             if (isMgr) {
-              return u.assignedManagerId === currentUser.id || u.referredByManagerId === currentUser.id;
+              return (
+                u.role === 'publisher' &&
+                (u.assignedManagerId === liveUser.id || u.referredByManagerId === liveUser.id)
+              );
             }
             return false;
           })
@@ -586,7 +609,11 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
                 <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
                 <span>Pending Smartlink Access Requests ({pendingSlList.length})</span>
               </h3>
-              <span className="text-[10px] text-amber-200/70">Review publisher &amp; manager smartlink requests</span>
+              <span className="text-[10px] text-amber-200/70">
+                {isSuperAdmin
+                  ? 'Review direct publisher & manager smartlink requests'
+                  : "Review your referred publishers' smartlink requests"}
+              </span>
             </div>
 
             <div className="space-y-2">
@@ -848,7 +875,11 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
           /* ================= LINE-BY-LINE STACKED VIEW (MATCHING OFFERS) ================= */
           <div className="p-2 sm:p-2.5 space-y-2">
             {filteredSmartlinks.map((sl) => {
-              const isApproved = isAdmin || (liveUser.approvedSmartlinks || []).includes(sl.id);
+              const isApproved =
+                isAdmin ||
+                sl.approvalMode === 'instant' ||
+                sl.requiresApplication === false ||
+                (liveUser.approvedSmartlinks || []).includes(sl.id);
               const isPending = (liveUser.pendingSmartlinks || []).some((r) => r.smartlinkId === sl.id);
               const st = getAccountSmartlinkStats(sl);
               const displayClicks = st.clicks;
@@ -910,10 +941,20 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
                           </span>
                           {isAdmin ? (
                             <span
-                              className="text-[9px] px-1.5 py-0.5 rounded font-medium bg-indigo-950/80 text-indigo-300 border border-indigo-500/30"
-                              title="Publishers & managers must request access before running"
+                              className={`text-[9px] px-1.5 py-0.5 rounded font-medium ${
+                                sl.approvalMode === 'instant' || sl.requiresApplication === false
+                                  ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/30'
+                                  : 'bg-indigo-950/80 text-indigo-300 border border-indigo-500/30'
+                              }`}
+                              title={
+                                sl.approvalMode === 'instant' || sl.requiresApplication === false
+                                  ? 'Open immediately for all publishers, managers, and referred users'
+                                  : 'Publishers & managers must request access before running'
+                              }
                             >
-                              🔒 Req Access
+                              {sl.approvalMode === 'instant' || sl.requiresApplication === false
+                                ? '🔓 Instant Auto'
+                                : '🔒 Req Access'}
                             </span>
                           ) : (
                             <span
@@ -1110,7 +1151,11 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
           /* ================= GRID CARDS VIEW (OPTIONAL TOGGLE) ================= */
           <div className="p-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
             {filteredSmartlinks.map((sl) => {
-              const isApproved = isAdmin || (liveUser.approvedSmartlinks || []).includes(sl.id);
+              const isApproved =
+                isAdmin ||
+                sl.approvalMode === 'instant' ||
+                sl.requiresApplication === false ||
+                (liveUser.approvedSmartlinks || []).includes(sl.id);
               const isPending = (liveUser.pendingSmartlinks || []).some((r) => r.smartlinkId === sl.id);
               const st = getAccountSmartlinkStats(sl);
               return (
@@ -1506,7 +1551,11 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
               {(() => {
-                const isApproved = isAdmin || (liveUser.approvedSmartlinks || []).includes(selectedForDetails.id);
+                const isApproved =
+                  isAdmin ||
+                  selectedForDetails.approvalMode === 'instant' ||
+                  selectedForDetails.requiresApplication === false ||
+                  (liveUser.approvedSmartlinks || []).includes(selectedForDetails.id);
                 const isPending = (liveUser.pendingSmartlinks || []).some(
                   (r) => r.smartlinkId === selectedForDetails.id
                 );
@@ -1618,7 +1667,7 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div>
                   <label className="block text-slate-300 font-semibold mb-1">Vertical</label>
                   <select
@@ -1674,6 +1723,18 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
                   >
                     <option value="active">Active (Serving Traffic)</option>
                     <option value="paused">Paused</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-slate-300 font-semibold mb-1">Approval Mode</label>
+                  <select
+                    value={formApprovalMode}
+                    onChange={(e) => setFormApprovalMode(e.target.value as 'instant' | 'manual')}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:border-indigo-500"
+                  >
+                    <option value="manual">Manual Review (Req Access)</option>
+                    <option value="instant">Instant Auto (All Open)</option>
                   </select>
                 </div>
               </div>
@@ -2070,7 +2131,11 @@ export const SmartlinksView: React.FC<SmartlinksViewProps> = ({ currentUser, onN
                   rows={3}
                   value={requestMessage}
                   onChange={(e) => setRequestMessage(e.target.value)}
-                  placeholder="যেমন: আমি Facebook Ads / TikTok / Push ট্রাফিক দিয়ে এই Smartlink প্রমোট করবো..."
+                  placeholder={
+                    hasAssignedManager
+                      ? 'আপনার ম্যানেজারের জন্য লিখুন (যেমন: আমি Facebook Ads / TikTok / Push ট্রাফিক দিয়ে এই Smartlink প্রমোট করবো)...'
+                      : 'যেমন: আমি Facebook Ads / TikTok / Push ট্রাফিক দিয়ে এই Smartlink প্রমোট করবো...'
+                  }
                   className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 text-xs focus:outline-none focus:border-emerald-500"
                 />
               </div>

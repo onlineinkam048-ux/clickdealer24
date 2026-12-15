@@ -233,6 +233,22 @@
           "type": "string",
           "maxLength": 128
         },
+        "deviceId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "hardwareHash": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "deviceLabel": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "registrationIp": {
+          "type": "string",
+          "maxLength": 64
+        },
         "statusReason": {
           "type": "string",
           "maxLength": 500
@@ -259,6 +275,9 @@
         },
         "pendingSmartlinks": {
           "type": "array"
+        },
+        "permissions": {
+          "type": "object"
         },
         "balance": {
           "type": "object"
@@ -373,6 +392,9 @@
         },
         "totalTeamRevenue": {
           "type": "number"
+        },
+        "permissions": {
+          "type": "object"
         },
         "createdAt": {
           "type": "string",
@@ -501,6 +523,13 @@
         "status": {
           "type": "string",
           "enum": ["active", "paused", "archived"]
+        },
+        "approvalMode": {
+          "type": "string",
+          "enum": ["instant", "manual", "auto_period"]
+        },
+        "requiresApplication": {
+          "type": "boolean"
         },
         "description": {
           "type": "string",
@@ -728,6 +757,10 @@
           "maxLength": 128
         },
         "publisherUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "managerId": {
           "type": "string",
           "maxLength": 128
         },
@@ -965,6 +998,76 @@
         }
       },
       "required": ["id", "conversationId", "senderId", "createdAt", "updatedAt"]
+    },
+    "TrackedDevice": {
+      "title": "Tracked Device & Admin Lock",
+      "description": "Browser/device fingerprint tracking multi-account registrations and admin lock state.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hardwareHash": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "deviceLabel": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "lastIp": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "userIds": {
+          "type": "array"
+        },
+        "userEmails": {
+          "type": "array"
+        },
+        "accountCount": {
+          "type": "number"
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "lockedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "lockedBy": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "lockReason": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "blockedAttempts": {
+          "type": "number"
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "recordedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "hardwareHash", "locked", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -1027,6 +1130,10 @@
     "/conversations/{conversationId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessage" },
       "description": "Live chat messages subcollection."
+    },
+    "/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/TrackedDevice" },
+      "description": "Tracked device fingerprints and Admin lock/unlock enforcement records."
     }
   }
 }

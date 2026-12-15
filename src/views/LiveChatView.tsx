@@ -19,6 +19,7 @@ import {
   RotateCcw,
   AlertTriangle,
   CheckCircle2,
+  ChevronLeft,
 } from 'lucide-react';
 import { User, Conversation, LiveChatMessage } from '../types';
 import {
@@ -69,6 +70,9 @@ export const LiveChatView: React.FC<LiveChatViewProps> = ({
 
   const [deleteModal, setDeleteModal] = useState<DeleteModalState | null>(null);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [mobilePanel, setMobilePanel] = useState<'list' | 'chat'>(() =>
+    initialTargetUserId ? 'chat' : 'list'
+  );
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const isSuperAdmin = currentUser.role === 'super_admin';
@@ -250,6 +254,7 @@ export const LiveChatView: React.FC<LiveChatViewProps> = ({
     const conv = getOrCreateConversation(currentUser.id, targetUserId);
     setConversations(getConversations());
     setActiveConvId(conv.id);
+    setMobilePanel('chat');
   };
 
   const handleFileAttach = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -326,7 +331,7 @@ export const LiveChatView: React.FC<LiveChatViewProps> = ({
   };
 
   return (
-    <div className="relative h-[calc(100vh-140px)] min-h-[520px] flex flex-col md:flex-row rounded-2xl bg-slate-900/90 border border-slate-800 overflow-hidden shadow-2xl animate-in fade-in duration-300">
+    <div className="relative h-[calc(100dvh-100px)] sm:h-[calc(100dvh-130px)] min-h-[440px] flex flex-col md:flex-row rounded-2xl bg-slate-900/90 border border-slate-800 overflow-hidden shadow-2xl animate-in fade-in duration-300">
       {/* Toast Notice */}
       {notice && (
         <div className="absolute top-3 right-4 z-50 flex items-center space-x-2 px-3.5 py-2 rounded-xl bg-slate-900 border border-emerald-500/50 text-xs text-emerald-300 shadow-2xl shadow-emerald-950/60 animate-in slide-in-from-top-2">
@@ -336,7 +341,11 @@ export const LiveChatView: React.FC<LiveChatViewProps> = ({
       )}
 
       {/* Left Column: Conversations List */}
-      <div className="w-full md:w-80 border-r border-slate-800 flex flex-col bg-[#0c111e]">
+      <div
+        className={`${
+          mobilePanel === 'list' ? 'flex' : 'hidden md:flex'
+        } w-full md:w-80 flex-1 md:flex-initial min-h-0 border-r border-slate-800 flex-col bg-[#0c111e]`}
+      >
         <div className="p-3.5 border-b border-slate-800">
           <div className="flex items-center justify-between mb-2">
             <h3 className="text-xs font-bold text-white uppercase tracking-wider flex items-center space-x-1.5">
@@ -436,7 +445,10 @@ export const LiveChatView: React.FC<LiveChatViewProps> = ({
               return (
                 <div
                   key={conv.id}
-                  onClick={() => setActiveConvId(conv.id)}
+                  onClick={() => {
+                    setActiveConvId(conv.id);
+                    setMobilePanel('chat');
+                  }}
                   className={`p-3 cursor-pointer transition-colors flex items-center justify-between group ${
                     isSelected ? 'bg-indigo-600/15 border-l-2 border-indigo-500' : 'hover:bg-slate-850/60'
                   }`}
@@ -501,11 +513,24 @@ export const LiveChatView: React.FC<LiveChatViewProps> = ({
       </div>
 
       {/* Right Column: Chat Box & Messages */}
-      <div className="flex-1 flex flex-col bg-[#0b0f1a]">
+      <div
+        className={`${
+          mobilePanel === 'chat' ? 'flex' : 'hidden md:flex'
+        } flex-1 min-h-0 min-w-0 flex-col bg-[#0b0f1a]`}
+      >
         {/* Chat Header */}
-        <div className="p-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-950/60">
-          <div className="flex items-center space-x-3">
-            <div className="relative">
+        <div className="p-3 sm:p-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2.5 bg-slate-950/60">
+          <div className="flex items-center space-x-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobilePanel('list')}
+              className="md:hidden w-8 h-8 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 hover:text-white flex items-center justify-center shrink-0"
+              aria-label="Back to chat list"
+              title="Back to Conversations"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <div className="relative shrink-0">
               <img
                 src={recipientUser?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200'}
                 alt={recipientUser?.name || 'User'}

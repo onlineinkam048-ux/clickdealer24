@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Wrench, RefreshCw, LogOut, Clock, ShieldCheck } from 'lucide-react';
 import { User, PlatformSettings } from '../types';
 import { getPlatformSettings, subscribeToStore } from '../lib/storage';
+import { BrandName3D } from '../components/BrandName3D';
 
 interface MaintenanceViewProps {
   currentUser: User;
@@ -57,9 +58,7 @@ export const MaintenanceView: React.FC<MaintenanceViewProps> = ({
               ☄
             </div>
           )}
-          <span className="text-lg font-extrabold tracking-wider text-white">
-            {settings.brandName || 'CLICK☄DEALER'}
-          </span>
+          <BrandName3D name={settings.brandName || 'CLICK☄DEALER'} size="md" />
         </div>
 
         {/* Animated Maintenance Icon */}

@@ -107,7 +107,7 @@ export const OffersView: React.FC<OffersViewProps> = ({ currentUser: initialUser
   useEffect(() => {
     const unsub = subscribeToStore(() => {
       setOffers(getAllOffers());
-      setCurrentUser(getCurrentUser());
+      setCurrentUser(getCurrentUser() || initialUser);
       setAllUsers(getAllUsers());
       setClicks(getAllClicks());
       setConversions(getAllConversions());
@@ -277,8 +277,16 @@ export const OffersView: React.FC<OffersViewProps> = ({ currentUser: initialUser
     return url;
   };
 
+  const hasAssignedManager =
+    currentUser.role === 'publisher' &&
+    Boolean(currentUser.assignedManagerId || currentUser.referredByManagerId);
+
   const openOfferLinkModal = (off: Offer) => {
-    const isOfferApproved = isSuperAdmin || (currentUser.approvedOffers || []).includes(off.id);
+    const isOfferApproved =
+      isSuperAdmin ||
+      off.approvalMode === 'instant' ||
+      off.requiresApplication === false ||
+      (currentUser.approvedOffers || []).includes(off.id);
     if (!isOfferApproved) {
       setActiveOfferForRequest(off);
       return;
@@ -292,7 +300,13 @@ export const OffersView: React.FC<OffersViewProps> = ({ currentUser: initialUser
   const handleRequestAccess = () => {
     if (activeOfferForRequest) {
       requestOfferAccess(currentUser.id, activeOfferForRequest.id, requestMessage);
-      setRequestSuccessNotice(`Request submitted for ${activeOfferForRequest.name}! Waiting for Admin approval.`);
+      setRequestSuccessNotice(
+        `Request submitted for ${activeOfferForRequest.name}! ${
+          hasAssignedManager
+            ? 'আপনার ম্যানেজারের অনুমোদনের (Manager Approval) জন্য অপেক্ষমান।'
+            : 'Waiting for Admin approval.'
+        }`
+      );
       setActiveOfferForRequest(null);
       setRequestMessage('');
       setTimeout(() => setRequestSuccessNotice(null), 4000);
@@ -426,7 +440,7 @@ export const OffersView: React.FC<OffersViewProps> = ({ currentUser: initialUser
       trackingUrlTemplate: trackingTemplate,
       status,
       approvalMode,
-      requiresApplication: true,
+      requiresApplication: approvalMode !== 'instant',
       hits: isEditingOffer ? isEditingOffer.hits : 0,
       clicks: isEditingOffer ? isEditingOffer.clicks : 0,
       uniqueClicks: isEditingOffer ? isEditingOffer.uniqueClicks : 0,
@@ -478,7 +492,7 @@ export const OffersView: React.FC<OffersViewProps> = ({ currentUser: initialUser
         trackingUrlTemplate: `${getAppOrigin()}/click?offer_id={id}&pub_id={pub_id}`,
         status: 'active',
         approvalMode: 'instant',
-        requiresApplication: true,
+        requiresApplication: false,
         hits: 120,
         clicks: 95,
         uniqueClicks: 82,
@@ -714,9 +728,17 @@ export const OffersView: React.FC<OffersViewProps> = ({ currentUser: initialUser
 
         const pendingList = allUsers
           .filter((u) => {
-            if (isSuperAdmin) return true;
+            if (isSuperAdmin) {
+              return (
+                u.role === 'manager' ||
+                (u.role === 'publisher' && !u.assignedManagerId && !u.referredByManagerId)
+              );
+            }
             if (isMgr) {
-              return u.assignedManagerId === currentUser.id || u.referredByManagerId === currentUser.id;
+              return (
+                u.role === 'publisher' &&
+                (u.assignedManagerId === currentUser.id || u.referredByManagerId === currentUser.id)
+              );
             }
             return false;
           })
@@ -738,7 +760,11 @@ export const OffersView: React.FC<OffersViewProps> = ({ currentUser: initialUser
                 <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
                 <span>Pending Offer Access Requests ({pendingList.length})</span>
               </h3>
-              <span className="text-[10px] text-amber-200/70">Review publisher & manager applications</span>
+              <span className="text-[10px] text-amber-200/70">
+                {isSuperAdmin
+                  ? 'Review direct publisher & manager applications'
+                  : "Review your referred publishers' offer applications"}
+              </span>
             </div>
 
             <div className="space-y-2">
@@ -997,7 +1023,11 @@ export const OffersView: React.FC<OffersViewProps> = ({ currentUser: initialUser
               </div>
             ) : (
               filteredOffers.map((off) => {
-                const isApproved = isSuperAdmin || (currentUser.approvedOffers || []).includes(off.id);
+                const isApproved =
+                  isSuperAdmin ||
+                  off.approvalMode === 'instant' ||
+                  off.requiresApplication === false ||
+                  (currentUser.approvedOffers || []).includes(off.id);
                 const isPending = (currentUser.pendingOffers || []).some((r) => r.offerId === off.id);
                 const stats = getAccountOfferStats(off);
 
@@ -1044,13 +1074,19 @@ export const OffersView: React.FC<OffersViewProps> = ({ currentUser: initialUser
                             {isSuperAdmin ? (
                               <span
                                 className={`text-[9px] px-1.5 py-0.5 rounded font-medium ${
-                                  off.approvalMode === 'instant'
-                                    ? 'bg-indigo-950/80 text-indigo-300 border border-indigo-500/30'
+                                  off.approvalMode === 'instant' || off.requiresApplication === false
+                                    ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/30'
                                     : 'bg-amber-950/60 text-amber-300 border border-amber-500/30'
                                 }`}
-                                title="Publishers must still request offer access before running"
+                                title={
+                                  off.approvalMode === 'instant' || off.requiresApplication === false
+                                    ? 'Open to all publishers, managers, and referred accounts'
+                                    : 'Publishers & managers must request offer access before running'
+                                }
                               >
-                                {off.approvalMode === 'instant' ? '🔒 Req Access • Auto Pay' : '🔒 Req Access'}
+                                {off.approvalMode === 'instant' || off.requiresApplication === false
+                                  ? '🔓 Instant Auto'
+                                  : '🔒 Req Access'}
                               </span>
                             ) : (
                               <span
@@ -1272,7 +1308,11 @@ export const OffersView: React.FC<OffersViewProps> = ({ currentUser: initialUser
                   </tr>
                 ) : (
                   filteredOffers.map((off) => {
-                    const isApproved = isSuperAdmin || (currentUser.approvedOffers || []).includes(off.id);
+                    const isApproved =
+                      isSuperAdmin ||
+                      off.approvalMode === 'instant' ||
+                      off.requiresApplication === false ||
+                      (currentUser.approvedOffers || []).includes(off.id);
                     const isPending = (currentUser.pendingOffers || []).some((r) => r.offerId === off.id);
                     const isExpanded = expandedOfferId === off.id;
                     const directTrackingUrl = buildOfferTrackingUrl(off.id);
@@ -1329,12 +1369,14 @@ export const OffersView: React.FC<OffersViewProps> = ({ currentUser: initialUser
                               {isSuperAdmin ? (
                                 <span
                                   className={`text-[9px] px-1 py-0.2 rounded font-medium ${
-                                    off.approvalMode === 'instant'
-                                      ? 'bg-indigo-950/80 text-indigo-300 border border-indigo-500/30'
+                                    off.approvalMode === 'instant' || off.requiresApplication === false
+                                      ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/30'
                                       : 'bg-amber-950/60 text-amber-300 border border-amber-500/30'
                                   }`}
                                 >
-                                  🔒 Req
+                                  {off.approvalMode === 'instant' || off.requiresApplication === false
+                                    ? '🔓 Instant'
+                                    : '🔒 Req'}
                                 </span>
                               ) : (
                                 <span
@@ -1715,17 +1757,23 @@ export const OffersView: React.FC<OffersViewProps> = ({ currentUser: initialUser
                                     <div className="p-3 rounded-xl bg-slate-950/90 border border-amber-500/30 space-y-2">
                                       <div className="flex items-center space-x-1.5 text-amber-300 font-bold text-[11px]">
                                         <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                                        <span>
+                                          <span>
+                                            {isPending
+                                              ? 'Approval Pending (অপেক্ষমান)'
+                                              : hasAssignedManager
+                                              ? 'Manager Approval Required (ম্যানেজার অ্যাপ্রুভাল প্রয়োজন)'
+                                              : 'Admin Approval Required (অ্যাপ্রুভাল প্রয়োজন)'}
+                                          </span>
+                                        </div>
+                                        <p className="text-[10px] text-slate-400 leading-relaxed">
                                           {isPending
-                                            ? 'Approval Pending (অপেক্ষমান)'
-                                            : 'Admin Approval Required (অ্যাপ্রুভাল প্রয়োজন)'}
-                                        </span>
-                                      </div>
-                                      <p className="text-[10px] text-slate-400 leading-relaxed">
-                                        {isPending
-                                          ? 'আপনার রিকোয়েস্ট অ্যাডমিনের কাছে পাঠানো হয়েছে। অ্যাপ্রুভ হওয়ার সাথে সাথেই এখানে আপনার ট্র্যাকিং লিংক চালু হবে।'
-                                          : 'এই অফারটি সরাসরি চালানো যাবে না। প্রথমে Request পাঠান, অ্যাডমিন অ্যাপ্রুভ করলে ট্র্যাকিং লিংক পাবেন।'}
-                                      </p>
+                                            ? hasAssignedManager
+                                              ? 'আপনার রিকোয়েস্ট আপনার ম্যানেজারের কাছে পাঠানো হয়েছে। অ্যাপ্রুভ হওয়ার সাথে সাথেই এখানে আপনার ট্র্যাকিং লিংক চালু হবে।'
+                                              : 'আপনার রিকোয়েস্ট অ্যাডমিনের কাছে পাঠানো হয়েছে। অ্যাপ্রুভ হওয়ার সাথে সাথেই এখানে আপনার ট্র্যাকিং লিংক চালু হবে।'
+                                            : hasAssignedManager
+                                            ? 'এই অফারটি সরাসরি চালানো যাবে না। প্রথমে Request পাঠান, আপনার ম্যানেজার অ্যাপ্রুভ করলে ট্র্যাকিং লিংক পাবেন।'
+                                            : 'এই অফারটি সরাসরি চালানো যাবে না। প্রথমে Request পাঠান, অ্যাডমিন অ্যাপ্রুভ করলে ট্র্যাকিং লিংক পাবেন।'}
+                                        </p>
                                       {!isPending && (
                                         <button
                                           onClick={() => setActiveOfferForRequest(off)}
@@ -2050,7 +2098,11 @@ export const OffersView: React.FC<OffersViewProps> = ({ currentUser: initialUser
                   Close
                 </button>
                 {(() => {
-                  const isApproved = isSuperAdmin || (currentUser.approvedOffers || []).includes(activeOfferForDetail.id);
+                  const isApproved =
+                    isSuperAdmin ||
+                    activeOfferForDetail.approvalMode === 'instant' ||
+                    activeOfferForDetail.requiresApplication === false ||
+                    (currentUser.approvedOffers || []).includes(activeOfferForDetail.id);
                   const isPending = (currentUser.pendingOffers || []).some((r) => r.offerId === activeOfferForDetail.id);
 
                   if (isApproved) {
@@ -2729,7 +2781,11 @@ export const OffersView: React.FC<OffersViewProps> = ({ currentUser: initialUser
                 <textarea
                   value={requestMessage}
                   onChange={(e) => setRequestMessage(e.target.value)}
-                  placeholder="অ্যাডমিনের জন্য কিছু বলুন (যেমন: আপনার ট্রাফিক সোর্স, প্রচার পদ্ধতি বা আনুমানিক ডেইলি লিড সংখ্যা)..."
+                  placeholder={
+                    hasAssignedManager
+                      ? 'আপনার ম্যানেজারের জন্য কিছু বলুন (যেমন: আপনার ট্রাফিক সোর্স, প্রচার পদ্ধতি বা আনুমানিক ডেইলি লিড সংখ্যা)...'
+                      : 'অ্যাডমিনের জন্য কিছু বলুন (যেমন: আপনার ট্রাফিক সোর্স, প্রচার পদ্ধতি বা আনুমানিক ডেইলি লিড সংখ্যা)...'
+                  }
                   rows={3}
                   className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
                 />

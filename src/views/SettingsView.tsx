@@ -40,6 +40,7 @@ import {
 import { FIREBASE_APP_INFO } from '../firebase';
 import { useFirebase } from '../contexts/FirebaseContext';
 import { User, PlatformSettings, ManagerProfile } from '../types';
+import { BrandName3D } from '../components/BrandName3D';
 import {
   getPlatformSettings,
   updatePlatformSettings,
@@ -383,10 +384,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser: initial
       )}
 
       {/* Tabs */}
-      <div className="flex items-center space-x-2 border-b border-slate-800 pb-2">
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-2">
         <button
           onClick={() => setActiveTab('profile')}
-          className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center space-x-1.5 transition-colors ${
+          className={`px-3 sm:px-4 py-2 rounded-xl text-xs font-semibold flex items-center space-x-1.5 transition-colors ${
             activeTab === 'profile'
               ? 'bg-indigo-600 text-white shadow-md'
               : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
@@ -464,17 +465,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser: initial
 
             {/* Quick Metrics / Referral for Role */}
             {isManager && managerProfile && (
-              <div className="flex items-center space-x-2">
+              <div className="flex items-center space-x-2 w-full sm:w-auto min-w-0">
                 <input
                   type="text"
                   readOnly
                   value={managerProfile.referralUrl}
-                  className="px-2.5 py-1 bg-slate-950 border border-slate-800 rounded-lg text-xs font-mono text-purple-300 max-w-[200px] truncate"
+                  className="min-w-0 flex-1 sm:max-w-[200px] px-2.5 py-1 bg-slate-950 border border-slate-800 rounded-lg text-xs font-mono text-purple-300 truncate"
                 />
                 <button
                   type="button"
                   onClick={handleCopyManagerLink}
-                  className="px-2.5 py-1 bg-purple-600 hover:bg-purple-500 text-white rounded-lg text-xs font-semibold flex items-center space-x-1"
+                  className="px-2.5 py-1 bg-purple-600 hover:bg-purple-500 text-white rounded-lg text-xs font-semibold flex items-center space-x-1 shrink-0"
                 >
                   {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>{copiedLink ? 'Copied' : 'Copy'}</span>
@@ -809,7 +810,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser: initial
 
             <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5">
               {/* Live Brand Header Preview */}
-              <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 flex items-center space-x-3 shrink-0 min-w-[220px]">
+              <div className="p-3 rounded-2xl bg-[#0d1322] border border-slate-800 flex items-center space-x-3 shrink-0 min-w-[220px]">
                 <div className="w-11 h-11 rounded-xl bg-gradient-to-tr from-indigo-600 via-purple-600 to-pink-500 p-[1.5px] shrink-0">
                   <div className="w-full h-full bg-[#0b0f19] rounded-[10px] flex items-center justify-center overflow-hidden">
                     {settings.brandLogo ? (
@@ -820,9 +821,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser: initial
                   </div>
                 </div>
                 <div className="min-w-0">
-                  <span className="text-sm font-extrabold tracking-wider bg-gradient-to-r from-white via-indigo-200 to-purple-300 bg-clip-text text-transparent block truncate">
-                    {settings.brandName || 'CLICK☄DEALER'}
-                  </span>
+                  <div className="mb-0.5">
+                    <BrandName3D name={settings.brandName || 'CLICK☄DEALER'} size="sm" truncate />
+                  </div>
                   <span className="text-[9px] text-slate-400 block truncate">
                     {settings.brandTagline || 'PERFORMANCE AFFILIATE NETWORK'}
                   </span>

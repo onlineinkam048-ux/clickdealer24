@@ -111,17 +111,17 @@ export const PublisherDashboardView: React.FC<PublisherDashboardViewProps> = ({
       {/* REQUIRED PROMINENT TOP CARDS: Total Balance & Paid Balance */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Card 1: Total Balance */}
-        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-900/90 via-indigo-950/90 to-[#0e1628] border border-indigo-500/40 p-6 shadow-xl shadow-indigo-950/50 group">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-indigo-300">
+        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-900/90 via-indigo-950/90 to-[#0e1628] border border-indigo-500/40 p-4 sm:p-6 shadow-xl shadow-indigo-950/50 group">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-indigo-300">
               Total Balance (All-Time Approved)
             </span>
-            <div className="w-10 h-10 rounded-xl bg-indigo-500/20 border border-indigo-500/40 flex items-center justify-center text-indigo-300">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-indigo-500/20 border border-indigo-500/40 flex items-center justify-center text-indigo-300 shrink-0">
               <DollarSign className="w-5 h-5" />
             </div>
           </div>
-          <div className="mt-4 flex items-baseline space-x-3">
-            <span className="text-4xl sm:text-5xl font-black text-white tracking-tight font-mono">
+          <div className="mt-3 sm:mt-4 flex items-baseline space-x-2.5 flex-wrap">
+            <span className="text-3xl sm:text-4xl lg:text-5xl font-black text-white tracking-tight font-mono break-all">
               ${currentUser.balance.total.toLocaleString('en-US', { minimumFractionDigits: 2 })}
             </span>
             <span className="text-xs text-indigo-300 font-semibold uppercase">USD</span>
@@ -137,17 +137,17 @@ export const PublisherDashboardView: React.FC<PublisherDashboardViewProps> = ({
         </div>
 
         {/* Card 2: Paid Balance */}
-        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900/95 via-slate-900/90 to-emerald-950/40 border border-emerald-500/30 p-6 shadow-xl shadow-slate-950/50 group">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-emerald-300">
+        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900/95 via-slate-900/90 to-emerald-950/40 border border-emerald-500/30 p-4 sm:p-6 shadow-xl shadow-slate-950/50 group">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-emerald-300">
               Paid Balance (Disbursed Payouts)
             </span>
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-300">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-300 shrink-0">
               <CreditCard className="w-5 h-5" />
             </div>
           </div>
-          <div className="mt-4 flex items-baseline space-x-3">
-            <span className="text-4xl sm:text-5xl font-black text-emerald-300 tracking-tight font-mono">
+          <div className="mt-3 sm:mt-4 flex items-baseline space-x-2.5 flex-wrap">
+            <span className="text-3xl sm:text-4xl lg:text-5xl font-black text-emerald-300 tracking-tight font-mono break-all">
               ${currentUser.balance.paid.toLocaleString('en-US', { minimumFractionDigits: 2 })}
             </span>
             <span className="text-xs text-emerald-400 font-semibold uppercase">USD</span>
@@ -318,30 +318,32 @@ export const PublisherDashboardView: React.FC<PublisherDashboardViewProps> = ({
               </div>
             </div>
 
-            <div className="mt-3 flex items-center space-x-2">
+            <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-2">
               <input
                 type="text"
                 readOnly
                 value={generatedTrackingUrl}
-                className="flex-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs font-mono text-indigo-300"
+                className="w-full min-w-0 sm:flex-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs font-mono text-indigo-300"
               />
-              <button
-                onClick={handleCopyLink}
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold flex items-center space-x-1.5 transition-colors shadow-lg shadow-indigo-600/30"
-              >
-                {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedLink ? 'Copied Link' : 'Copy Link'}</span>
-              </button>
-              <a
-                href={generatedTrackingUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                title="Open live tracking link"
-                className="px-3 py-2 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 rounded-xl text-xs font-semibold flex items-center space-x-1 transition-colors"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>Open</span>
-              </a>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  onClick={handleCopyLink}
+                  className="flex-1 sm:flex-initial justify-center px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold flex items-center space-x-1.5 transition-colors shadow-lg shadow-indigo-600/30"
+                >
+                  {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedLink ? 'Copied Link' : 'Copy Link'}</span>
+                </button>
+                <a
+                  href={generatedTrackingUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Open live tracking link"
+                  className="px-3 py-2 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 rounded-xl text-xs font-semibold flex items-center space-x-1 transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Open</span>
+                </a>
+              </div>
             </div>
           </>
         )}

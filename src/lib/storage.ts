@@ -19,7 +19,10 @@ import {
   Invoice,
   Smartlink,
   ManagerPermissions,
+  DEFAULT_MANAGER_PERMISSIONS,
+  TrackedDevice,
 } from '../types';
+import { getOrCreateClientDeviceInfo } from './device';
 import {
   INITIAL_PLATFORM_SETTINGS,
   INITIAL_USERS,
@@ -58,6 +61,8 @@ export const STORAGE_KEYS = {
   DELETED_USERS: 'cd_deleted_users_v2',
   DELETED_MANAGERS: 'cd_deleted_managers_v2',
   DELETED_CONVERSATIONS: 'cd_deleted_conversations_v1',
+  DELETED_SAVED_METHODS: 'cd_deleted_saved_methods_v1',
+  DEVICES: 'cd_devices_v1',
 };
 
 const FRESH_RESET_FLAG_KEY = 'cd_fresh_reset_2026_v1';
@@ -804,6 +809,7 @@ export function getAllUsers(): User[] {
 }
 
 export function requestOfferAccess(userId: string, offerId: string, message: string): void {
+  lastLocalUserMutationAt = Date.now();
   const users = getAllUsers();
   const user = users.find((u) => u.id === userId);
   if (user) {
@@ -825,56 +831,81 @@ export function requestOfferAccess(userId: string, offerId: string, message: str
 export function approveOfferAccess(userId: string, offerId: string, adminUser?: User): void {
   const users = getAllUsers();
   const user = users.find((u) => u.id === userId);
-  if (user) {
-    if (!user.approvedOffers) user.approvedOffers = [];
-    if (!user.approvedOffers.includes(offerId)) {
-      user.approvedOffers.push(offerId);
-    }
-    user.pendingOffers = user.pendingOffers?.filter((r) => r.offerId !== offerId) || [];
-    user.updatedAt = new Date().toISOString();
-    saveToStorage(STORAGE_KEYS.USERS, users);
-    if (adminUser) {
-      addAuditLog({
-        adminId: adminUser.id,
-        adminName: adminUser.name,
-        adminEmail: adminUser.email,
-        action: 'OFFER_ACCESS_APPROVED',
-        targetType: 'offer',
-        targetId: offerId,
-        targetName: `${user.name} (${user.email})`,
-        details: `Approved offer access (${offerId}) for ${user.name} (#${user.accountNumber || user.id})`,
-      });
-    }
-    notifyListeners();
-    void upsertUserOnServer(user);
+  if (!user) return;
+
+  const ownerMgrId =
+    user.role === 'publisher' ? (user.assignedManagerId || user.referredByManagerId) : undefined;
+  if (adminUser?.role === 'manager') {
+    if (adminUser.permissions?.canApproveOffers === false) return;
+    if (user.role !== 'publisher' || ownerMgrId !== adminUser.id) return;
+  } else if (adminUser?.role === 'super_admin') {
+    if (ownerMgrId) return;
+  } else if (adminUser) {
+    return;
   }
+
+  lastLocalUserMutationAt = Date.now();
+  if (!user.approvedOffers) user.approvedOffers = [];
+  if (!user.approvedOffers.includes(offerId)) {
+    user.approvedOffers.push(offerId);
+  }
+  user.pendingOffers = user.pendingOffers?.filter((r) => r.offerId !== offerId) || [];
+  user.updatedAt = new Date().toISOString();
+  saveToStorage(STORAGE_KEYS.USERS, users);
+  if (adminUser) {
+    addAuditLog({
+      adminId: adminUser.id,
+      adminName: adminUser.name,
+      adminEmail: adminUser.email,
+      action: 'OFFER_ACCESS_APPROVED',
+      targetType: 'offer',
+      targetId: offerId,
+      targetName: `${user.name} (${user.email})`,
+      details: `Approved offer access (${offerId}) for ${user.name} (#${user.accountNumber || user.id})`,
+    });
+  }
+  notifyListeners();
+  void upsertUserOnServer(user);
 }
 
 export function rejectOfferAccess(userId: string, offerId: string, adminUser?: User): void {
   const users = getAllUsers();
   const user = users.find((u) => u.id === userId);
-  if (user) {
-    user.pendingOffers = user.pendingOffers?.filter((r) => r.offerId !== offerId) || [];
-    user.updatedAt = new Date().toISOString();
-    saveToStorage(STORAGE_KEYS.USERS, users);
-    if (adminUser) {
-      addAuditLog({
-        adminId: adminUser.id,
-        adminName: adminUser.name,
-        adminEmail: adminUser.email,
-        action: 'OFFER_ACCESS_REJECTED',
-        targetType: 'offer',
-        targetId: offerId,
-        targetName: `${user.name} (${user.email})`,
-        details: `Rejected offer access request (${offerId}) for ${user.name} (#${user.accountNumber || user.id})`,
-      });
-    }
-    notifyListeners();
-    void upsertUserOnServer(user);
+  if (!user) return;
+
+  const ownerMgrId =
+    user.role === 'publisher' ? (user.assignedManagerId || user.referredByManagerId) : undefined;
+  if (adminUser?.role === 'manager') {
+    if (adminUser.permissions?.canApproveOffers === false) return;
+    if (user.role !== 'publisher' || ownerMgrId !== adminUser.id) return;
+  } else if (adminUser?.role === 'super_admin') {
+    if (ownerMgrId) return;
+  } else if (adminUser) {
+    return;
   }
+
+  lastLocalUserMutationAt = Date.now();
+  user.pendingOffers = user.pendingOffers?.filter((r) => r.offerId !== offerId) || [];
+  user.updatedAt = new Date().toISOString();
+  saveToStorage(STORAGE_KEYS.USERS, users);
+  if (adminUser) {
+    addAuditLog({
+      adminId: adminUser.id,
+      adminName: adminUser.name,
+      adminEmail: adminUser.email,
+      action: 'OFFER_ACCESS_REJECTED',
+      targetType: 'offer',
+      targetId: offerId,
+      targetName: `${user.name} (${user.email})`,
+      details: `Rejected offer access request (${offerId}) for ${user.name} (#${user.accountNumber || user.id})`,
+    });
+  }
+  notifyListeners();
+  void upsertUserOnServer(user);
 }
 
 export function requestSmartlinkAccess(userId: string, smartlinkId: string, message: string): void {
+  lastLocalUserMutationAt = Date.now();
   const users = getAllUsers();
   const user = users.find((u) => u.id === userId);
   if (user) {
@@ -896,53 +927,77 @@ export function requestSmartlinkAccess(userId: string, smartlinkId: string, mess
 export function approveSmartlinkAccess(userId: string, smartlinkId: string, adminUser?: User): void {
   const users = getAllUsers();
   const user = users.find((u) => u.id === userId);
-  if (user) {
-    if (!user.approvedSmartlinks) user.approvedSmartlinks = [];
-    if (!user.approvedSmartlinks.includes(smartlinkId)) {
-      user.approvedSmartlinks.push(smartlinkId);
-    }
-    user.pendingSmartlinks = user.pendingSmartlinks?.filter((r) => r.smartlinkId !== smartlinkId) || [];
-    user.updatedAt = new Date().toISOString();
-    saveToStorage(STORAGE_KEYS.USERS, users);
-    if (adminUser) {
-      addAuditLog({
-        adminId: adminUser.id,
-        adminName: adminUser.name,
-        adminEmail: adminUser.email,
-        action: 'SMARTLINK_ACCESS_APPROVED',
-        targetType: 'offer',
-        targetId: smartlinkId,
-        targetName: `${user.name} (${user.email})`,
-        details: `Approved Smartlink access (${smartlinkId}) for ${user.name} (#${user.accountNumber || user.id})`,
-      });
-    }
-    notifyListeners();
-    void upsertUserOnServer(user);
+  if (!user) return;
+
+  const ownerMgrId =
+    user.role === 'publisher' ? (user.assignedManagerId || user.referredByManagerId) : undefined;
+  if (adminUser?.role === 'manager') {
+    if (adminUser.permissions?.canApproveSmartlinks === false) return;
+    if (user.role !== 'publisher' || ownerMgrId !== adminUser.id) return;
+  } else if (adminUser?.role === 'super_admin') {
+    if (ownerMgrId) return;
+  } else if (adminUser) {
+    return;
   }
+
+  lastLocalUserMutationAt = Date.now();
+  if (!user.approvedSmartlinks) user.approvedSmartlinks = [];
+  if (!user.approvedSmartlinks.includes(smartlinkId)) {
+    user.approvedSmartlinks.push(smartlinkId);
+  }
+  user.pendingSmartlinks = user.pendingSmartlinks?.filter((r) => r.smartlinkId !== smartlinkId) || [];
+  user.updatedAt = new Date().toISOString();
+  saveToStorage(STORAGE_KEYS.USERS, users);
+  if (adminUser) {
+    addAuditLog({
+      adminId: adminUser.id,
+      adminName: adminUser.name,
+      adminEmail: adminUser.email,
+      action: 'SMARTLINK_ACCESS_APPROVED',
+      targetType: 'offer',
+      targetId: smartlinkId,
+      targetName: `${user.name} (${user.email})`,
+      details: `Approved Smartlink access (${smartlinkId}) for ${user.name} (#${user.accountNumber || user.id})`,
+    });
+  }
+  notifyListeners();
+  void upsertUserOnServer(user);
 }
 
 export function rejectSmartlinkAccess(userId: string, smartlinkId: string, adminUser?: User): void {
   const users = getAllUsers();
   const user = users.find((u) => u.id === userId);
-  if (user) {
-    user.pendingSmartlinks = user.pendingSmartlinks?.filter((r) => r.smartlinkId !== smartlinkId) || [];
-    user.updatedAt = new Date().toISOString();
-    saveToStorage(STORAGE_KEYS.USERS, users);
-    if (adminUser) {
-      addAuditLog({
-        adminId: adminUser.id,
-        adminName: adminUser.name,
-        adminEmail: adminUser.email,
-        action: 'SMARTLINK_ACCESS_REJECTED',
-        targetType: 'offer',
-        targetId: smartlinkId,
-        targetName: `${user.name} (${user.email})`,
-        details: `Rejected Smartlink access request (${smartlinkId}) for ${user.name} (#${user.accountNumber || user.id})`,
-      });
-    }
-    notifyListeners();
-    void upsertUserOnServer(user);
+  if (!user) return;
+
+  const ownerMgrId =
+    user.role === 'publisher' ? (user.assignedManagerId || user.referredByManagerId) : undefined;
+  if (adminUser?.role === 'manager') {
+    if (adminUser.permissions?.canApproveSmartlinks === false) return;
+    if (user.role !== 'publisher' || ownerMgrId !== adminUser.id) return;
+  } else if (adminUser?.role === 'super_admin') {
+    if (ownerMgrId) return;
+  } else if (adminUser) {
+    return;
   }
+
+  lastLocalUserMutationAt = Date.now();
+  user.pendingSmartlinks = user.pendingSmartlinks?.filter((r) => r.smartlinkId !== smartlinkId) || [];
+  user.updatedAt = new Date().toISOString();
+  saveToStorage(STORAGE_KEYS.USERS, users);
+  if (adminUser) {
+    addAuditLog({
+      adminId: adminUser.id,
+      adminName: adminUser.name,
+      adminEmail: adminUser.email,
+      action: 'SMARTLINK_ACCESS_REJECTED',
+      targetType: 'offer',
+      targetId: smartlinkId,
+      targetName: `${user.name} (${user.email})`,
+      details: `Rejected Smartlink access request (${smartlinkId}) for ${user.name} (#${user.accountNumber || user.id})`,
+    });
+  }
+  notifyListeners();
+  void upsertUserOnServer(user);
 }
 
 export function getAuthenticatedUser(): User | null {
@@ -1391,6 +1446,7 @@ export function adminUpdateUser(
         bio: updatedUser.bio,
         referralCode: updatedUser.referralCode || managers[mIndex].referralCode,
         status: updatedUser.status,
+        permissions: updatedUser.permissions ?? managers[mIndex].permissions ?? { ...DEFAULT_MANAGER_PERMISSIONS },
         updatedAt: now,
       };
       syncedMgrProfile = managers[mIndex];
@@ -1418,6 +1474,7 @@ export function adminUpdateUser(
         assignedPublisherCount: 0,
         status: updatedUser.status,
         totalTeamRevenue: 0,
+        permissions: updatedUser.permissions || { ...DEFAULT_MANAGER_PERMISSIONS },
         updatedAt: now,
       };
       updatedUser.referralCode = defaultRefCode;
@@ -1572,12 +1629,24 @@ export function deleteUser(
 export async function registerPublisherWithServer(
   newUser: User,
   referralCode?: string
-): Promise<{ success: boolean; user?: User; error?: string }> {
+): Promise<{ success: boolean; user?: User; error?: string; code?: string }> {
   if (getPlatformSettings().maintenanceMode) {
     return {
       success: false,
+      code: 'MAINTENANCE_MODE',
       error:
         'এখন ওয়েবসাইট আপডেট চলছে, একটু অপেক্ষা করুন। আপডেট চলাকালীন কেউ নতুন Register করতে পারবেন না। আমাদের সাথে থাকার জন্য ধন্যবাদ।',
+    };
+  }
+
+  const deviceInfo = getOrCreateClientDeviceInfo();
+  const localLock = isClientDeviceLocked(deviceInfo.deviceId, deviceInfo.hardwareHash);
+  if (localLock) {
+    return {
+      success: false,
+      code: 'DEVICE_LOCKED',
+      error:
+        'এই ডিভাইসটি অ্যাডমিন কর্তৃক লক করা হয়েছে। অ্যাডমিন আনলক না করা পর্যন্ত এই ডিভাইস দিয়ে নতুন অ্যাকাউন্ট তৈরি করা যাবে না।',
     };
   }
 
@@ -1592,6 +1661,9 @@ export async function registerPublisherWithServer(
 
   let finalUser: User = {
     ...newUser,
+    deviceId: newUser.deviceId || deviceInfo.deviceId,
+    hardwareHash: newUser.hardwareHash || deviceInfo.hardwareHash,
+    deviceLabel: newUser.deviceLabel || deviceInfo.deviceLabel,
     updatedAt: newUser.updatedAt || new Date().toISOString(),
   };
 
@@ -1602,12 +1674,13 @@ export async function registerPublisherWithServer(
       const res = await fetch('/api/users/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user: finalUser, referralCode }),
+        body: JSON.stringify({ user: finalUser, referralCode, deviceInfo }),
       });
       const payload = await res.json().catch(() => null);
       if (res.status === 403 || res.status === 409) {
         return {
           success: false,
+          code: payload?.code,
           error:
             payload?.error ||
             (res.status === 403
@@ -1617,6 +1690,9 @@ export async function registerPublisherWithServer(
       }
       if (res.ok && payload?.success && payload?.user) {
         finalUser = payload.user as User;
+      }
+      if (res.ok && payload?.device && payload.device.id) {
+        upsertLocalDeviceRecord(payload.device as TrackedDevice);
       }
     } catch {
       // Fallback to local persistence if offline
@@ -1633,6 +1709,20 @@ export async function registerPublisherWithServer(
   );
   users.unshift(finalUser);
   saveToStorage(STORAGE_KEYS.USERS, users);
+
+  upsertLocalDeviceRecord({
+    id: finalUser.deviceId || deviceInfo.deviceId,
+    hardwareHash: finalUser.hardwareHash || deviceInfo.hardwareHash,
+    deviceLabel: finalUser.deviceLabel || deviceInfo.deviceLabel,
+    lastIp: finalUser.registrationIp,
+    userIds: [finalUser.id],
+    userEmails: [cleanEmail],
+    accountCount: 1,
+    locked: false,
+    lastSeenAt: new Date().toISOString(),
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  });
 
   const mgrId = finalUser.assignedManagerId || finalUser.referredByManagerId;
   if (mgrId) {
@@ -1778,6 +1868,7 @@ export function adminCreateUser(
     bio: userData.bio,
     assignedManagerId: effectiveAssignedManagerId,
     referredByManagerId: effectiveReferredManagerId,
+    permissions: effectiveRole === 'manager' ? (userData.permissions || { ...DEFAULT_MANAGER_PERMISSIONS }) : undefined,
     balance: {
       total: initBal,
       paid: 0,
@@ -1827,6 +1918,7 @@ export function adminCreateUser(
       assignedPublisherCount: 0,
       status: newUser.status,
       totalTeamRevenue: 0,
+      permissions: userData.permissions || { ...DEFAULT_MANAGER_PERMISSIONS },
       updatedAt: now,
     };
     managers.unshift(newMgr);
@@ -1914,6 +2006,7 @@ export function adminUpdateManager(
     ...updates,
     email: nextEmail,
     password: nextPassword,
+    permissions: updates.permissions ?? existing.permissions ?? { ...DEFAULT_MANAGER_PERMISSIONS },
     updatedAt: now,
   };
 
@@ -1940,6 +2033,7 @@ export function adminUpdateManager(
       zipCode: updatedManager.zipCode ?? users[uIndex].zipCode,
       bio: updatedManager.bio ?? users[uIndex].bio,
       status: updatedManager.status ?? users[uIndex].status,
+      permissions: updatedManager.permissions,
       updatedAt: now,
     };
     syncedUser = users[uIndex];
@@ -2052,8 +2146,11 @@ export function getAllOffers(): Offer[] {
   // Ensure new fields (requiresApplication, conversionType, allowedDevices, restrictedTraffic, termsAndConditions) are set
   let hasRequiresAppChange = false;
   loaded.forEach((o) => {
-    if (o.requiresApplication !== true) {
-      o.requiresApplication = true;
+    if (o.approvalMode === 'instant' && o.requiresApplication !== false) {
+      o.requiresApplication = false;
+      hasRequiresAppChange = true;
+    } else if (typeof o.requiresApplication !== 'boolean') {
+      o.requiresApplication = o.approvalMode !== 'instant';
       hasRequiresAppChange = true;
     }
     if (!o.conversionType) {
@@ -2090,7 +2187,12 @@ export function saveOffer(offer: Offer, adminUser: User): void {
   lastLocalCatalogMutationAt = Date.now();
   const sanitizedOffer: Offer = {
     ...offer,
-    requiresApplication: true,
+    requiresApplication:
+      offer.approvalMode === 'instant'
+        ? false
+        : typeof offer.requiresApplication === 'boolean'
+          ? offer.requiresApplication
+          : true,
     offerUrl: offer.offerUrl ? sanitizeExternalUrl(offer.offerUrl) : offer.offerUrl,
     updatedAt: new Date().toISOString(),
   };
@@ -2202,10 +2304,60 @@ export function getPaymentRequests(): PaymentRequest[] {
   });
 }
 
-// ==================== SAVED PAYMENT METHODS & ADMIN APPROVAL ====================
+// ==================== SAVED PAYMENT METHODS & ADMIN/MANAGER APPROVAL ====================
+
+let lastLocalSavedMethodMutationAt = 0;
+let lastLocalPaymentMutationAt = 0;
+
+async function syncSavedMethodToServer(method: SavedPaymentMethod): Promise<void> {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
+  try {
+    await fetch('/api/saved-methods/upsert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ method }),
+    });
+  } catch {
+    // Ignore transient network failures
+  }
+}
+
+async function deleteSavedMethodOnServer(id: string): Promise<void> {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
+  try {
+    await fetch('/api/saved-methods/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+  } catch {
+    // Ignore transient network failures
+  }
+}
+
+async function syncPaymentToServer(
+  endpoint: '/api/payments/submit' | '/api/payments/update',
+  body: Record<string, unknown>
+): Promise<void> {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
+  try {
+    await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    // Ignore transient network failures
+  }
+}
 
 export function getSavedPaymentMethods(): SavedPaymentMethod[] {
-  return loadFromStorage(STORAGE_KEYS.SAVED_PAYMENT_METHODS, INITIAL_SAVED_PAYMENT_METHODS);
+  const deletedSet = new Set(loadFromStorage<string[]>(STORAGE_KEYS.DELETED_SAVED_METHODS, []));
+  const methods = loadFromStorage<SavedPaymentMethod[]>(
+    STORAGE_KEYS.SAVED_PAYMENT_METHODS,
+    INITIAL_SAVED_PAYMENT_METHODS
+  );
+  return methods.filter((m) => m && !deletedSet.has(m.id));
 }
 
 export function getSavedPaymentMethodsByUser(userId: string): SavedPaymentMethod[] {
@@ -2227,24 +2379,37 @@ export function addSavedPaymentMethod(params: {
   wireDetails?: string;
   isDefault?: boolean;
 }): { success: boolean; message: string; method?: SavedPaymentMethod } {
+  lastLocalSavedMethodMutationAt = Date.now();
+  const now = new Date().toISOString();
   const methods = getSavedPaymentMethods();
   const isSuperAdmin = params.userRole === 'super_admin';
+  const owner = getAllUsers().find((u) => u.id === params.userId);
+  const resolvedRole: UserRole = owner?.role || params.userRole;
+  const ownerManagerId =
+    resolvedRole === 'publisher'
+      ? owner?.assignedManagerId || owner?.referredByManagerId || undefined
+      : undefined;
 
   // If set as default, clear default from user's other methods
   if (params.isDefault) {
     methods.forEach((m) => {
-      if (m.userId === params.userId) m.isDefault = false;
+      if (m.userId === params.userId) {
+        m.isDefault = false;
+        m.updatedAt = now;
+      }
     });
   }
 
-  // Super admin methods are auto-approved; publisher/manager methods require Admin Approval
+  // Super admin methods are auto-approved; manager-referred publishers require their Manager's approval;
+  // Managers & Admin-referred/Direct publishers require Admin Approval.
   const initialStatus: SavedMethodStatus = isSuperAdmin ? 'approved' : 'pending';
 
   const newMethod: SavedPaymentMethod = {
     id: `spm_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
     userId: params.userId,
     userName: params.userName,
-    userRole: params.userRole,
+    userRole: resolvedRole,
+    managerId: ownerManagerId,
     method: params.method,
     accountTitle: params.accountTitle || `${params.method} Account`,
     accountDetails: params.accountDetails,
@@ -2255,8 +2420,9 @@ export function addSavedPaymentMethod(params: {
     wireDetails: params.wireDetails,
     isDefault: params.isDefault || methods.filter((m) => m.userId === params.userId).length === 0,
     status: initialStatus,
-    createdAt: new Date().toISOString(),
-    reviewedAt: isSuperAdmin ? new Date().toISOString() : undefined,
+    createdAt: now,
+    updatedAt: now,
+    reviewedAt: isSuperAdmin ? now : undefined,
     reviewedBy: isSuperAdmin ? 'System (Admin Self)' : undefined,
   };
 
@@ -2266,21 +2432,24 @@ export function addSavedPaymentMethod(params: {
   addAuditLog({
     adminId: params.userId,
     adminName: params.userName,
-    adminEmail: '',
+    adminEmail: owner?.email || '',
     action: isSuperAdmin ? 'PAYMENT_METHOD_ADDED' : 'PAYMENT_METHOD_SUBMITTED_FOR_APPROVAL',
     targetType: 'system',
     targetId: newMethod.id,
     targetName: `${params.userName} - ${params.method}`,
-    details: `${params.userName} (${params.userRole}) added ${params.method} payment method: ${newMethod.accountTitle} (${initialStatus}).`,
+    details: `${params.userName} (${resolvedRole}) added ${params.method} payment method: ${newMethod.accountTitle} (${initialStatus})${ownerManagerId ? ` [Manager: ${ownerManagerId}]` : ''}.`,
   });
 
   notifyListeners();
+  void syncSavedMethodToServer(newMethod);
 
   return {
     success: true,
     message: isSuperAdmin
       ? 'পেমেন্ট মেথডটি সফলভাবে সেভ করা হয়েছে!'
-      : 'পেমেন্ট মেথডটি সফলভাবে সেভ হয়েছে এবং অ্যাডমিনের অনুমোদনের (Pending Admin Approval) জন্য জমা হয়েছে। অ্যাডমিন চেক করে অনুমোদন দিলে আপনি এটি দিয়ে উইথড্র করতে পারবেন।',
+      : ownerManagerId
+        ? 'পেমেন্ট মেথডটি সফলভাবে সেভ হয়েছে এবং আপনার ম্যানেজারের অনুমোদনের (Pending Manager Approval) জন্য জমা হয়েছে। আপনার ম্যানেজার চেক করে অনুমোদন দিলে আপনি এটি দিয়ে উইথড্র করতে পারবেন।'
+        : 'পেমেন্ট মেথডটি সফলভাবে সেভ হয়েছে এবং অ্যাডমিনের অনুমোদনের (Pending Admin Approval) জন্য জমা হয়েছে। অ্যাডমিন চেক করে অনুমোদন দিলে আপনি এটি দিয়ে উইথড্র করতে পারবেন।',
     method: newMethod,
   };
 }
@@ -2297,11 +2466,23 @@ export function updateSavedPaymentMethod(
   }
 
   const existing = methods[idx];
-  const isSuperAdmin = currentUser.role === 'super_admin';
+  const owner = getAllUsers().find((u) => u.id === existing.userId);
+  const methodManagerId =
+    existing.managerId ||
+    (owner?.role === 'publisher' ? owner.assignedManagerId || owner.referredByManagerId : undefined);
+  const isSuperAdmin = currentUser.role === 'super_admin' && !methodManagerId;
+  const isReferringManager =
+    currentUser.role === 'manager' &&
+    existing.userId !== currentUser.id &&
+    methodManagerId === currentUser.id;
+  const isAuthorizedReviewer = isSuperAdmin || isReferringManager;
 
-  if (!isSuperAdmin && existing.userId !== currentUser.id) {
+  if (!isAuthorizedReviewer && existing.userId !== currentUser.id) {
     return { success: false, message: 'অননুমোদিত অ্যাক্সেস।' };
   }
+
+  lastLocalSavedMethodMutationAt = Date.now();
+  const now = new Date().toISOString();
 
   const isDetailsChanged =
     updates.accountDetails !== undefined ||
@@ -2309,7 +2490,7 @@ export function updateSavedPaymentMethod(
     updates.bankDetails !== undefined ||
     updates.cryptoAddress !== undefined;
 
-  const nextStatus: SavedMethodStatus = isSuperAdmin
+  const nextStatus: SavedMethodStatus = isAuthorizedReviewer
     ? (updates.status || existing.status)
     : isDetailsChanged
     ? 'pending'
@@ -2317,24 +2498,32 @@ export function updateSavedPaymentMethod(
 
   if (updates.isDefault) {
     methods.forEach((m) => {
-      if (m.userId === existing.userId) m.isDefault = false;
+      if (m.userId === existing.userId) {
+        m.isDefault = false;
+        m.updatedAt = now;
+      }
     });
   }
 
   methods[idx] = {
     ...existing,
     ...updates,
+    managerId: methodManagerId,
     status: nextStatus,
+    updatedAt: now,
   };
 
   saveToStorage(STORAGE_KEYS.SAVED_PAYMENT_METHODS, methods);
   notifyListeners();
+  void syncSavedMethodToServer(methods[idx]);
 
   return {
     success: true,
     message:
-      isDetailsChanged && !isSuperAdmin
-        ? 'পেমেন্ট মেথড আপডেট হয়েছে এবং পুনরায় অ্যাডমিন অনুমোদনের জন্য জমা হয়েছে।'
+      isDetailsChanged && !isAuthorizedReviewer
+        ? methodManagerId
+          ? 'পেমেন্ট মেথড আপডেট হয়েছে এবং পুনরায় আপনার ম্যানেজারের অনুমোদনের জন্য জমা হয়েছে।'
+          : 'পেমেন্ট মেথড আপডেট হয়েছে এবং পুনরায় অ্যাডমিন অনুমোদনের জন্য জমা হয়েছে।'
         : 'পেমেন্ট মেথড সফলভাবে আপডেট হয়েছে।',
   };
 }
@@ -2350,13 +2539,28 @@ export function deleteSavedPaymentMethod(
     return { success: false, message: 'পেমেন্ট মেথড পাওয়া যায়নি।' };
   }
 
-  if (!isSuperAdmin && target.userId !== userId) {
+  const owner = getAllUsers().find((u) => u.id === target.userId);
+  const methodManagerId =
+    target.managerId ||
+    (owner?.role === 'publisher' ? owner.assignedManagerId || owner.referredByManagerId : undefined);
+  const isReferringManager = target.userId !== userId && methodManagerId === userId;
+  const isAuthorizedAdmin = isSuperAdmin && !methodManagerId;
+
+  if (!isAuthorizedAdmin && !isReferringManager && target.userId !== userId) {
     return { success: false, message: 'অননুমোদিত অ্যাক্সেস।' };
+  }
+
+  lastLocalSavedMethodMutationAt = Date.now();
+  const deleted = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_SAVED_METHODS, []);
+  if (!deleted.includes(id)) {
+    deleted.push(id);
+    saveToStorage(STORAGE_KEYS.DELETED_SAVED_METHODS, deleted);
   }
 
   methods = methods.filter((m) => m.id !== id);
   saveToStorage(STORAGE_KEYS.SAVED_PAYMENT_METHODS, methods);
   notifyListeners();
+  void deleteSavedMethodOnServer(id);
 
   return { success: true, message: 'পেমেন্ট মেথডটি সফলভাবে মুছে ফেলা হয়েছে।' };
 }
@@ -2371,14 +2575,18 @@ export function setDefaultSavedPaymentMethod(
     return { success: false, message: 'পেমেন্ট মেথড পাওয়া যায়নি।' };
   }
 
+  lastLocalSavedMethodMutationAt = Date.now();
+  const now = new Date().toISOString();
   methods.forEach((m) => {
     if (m.userId === userId) {
       m.isDefault = m.id === id;
+      m.updatedAt = now;
     }
   });
 
   saveToStorage(STORAGE_KEYS.SAVED_PAYMENT_METHODS, methods);
   notifyListeners();
+  void syncSavedMethodToServer(target);
   return { success: true, message: 'ডিফল্ট পেমেন্ট মেথড হিসেবে সেট করা হয়েছে।' };
 }
 
@@ -2393,11 +2601,42 @@ export function approveSavedPaymentMethod(
     return { success: false, message: 'পেমেন্ট মেথড পাওয়া যায়নি।' };
   }
 
+  const owner = getAllUsers().find((u) => u.id === method.userId);
+  const methodManagerId =
+    method.managerId ||
+    (owner?.role === 'publisher' ? owner.assignedManagerId || owner.referredByManagerId : undefined);
+
+  if (adminUser.role === 'manager') {
+    if (method.userId === adminUser.id || methodManagerId !== adminUser.id) {
+      return {
+        success: false,
+        message: 'আপনি শুধুমাত্র আপনার রেফার করা ইউজারদের পেমেন্ট মেথড অনুমোদন করতে পারবেন।',
+      };
+    }
+  } else if (adminUser.role === 'super_admin') {
+    if (methodManagerId) {
+      return {
+        success: false,
+        message: 'ম্যানেজার রেফারকৃত ইউজারদের পেমেন্ট মেথড শুধুমাত্র সংশ্লিষ্ট ম্যানেজার অনুমোদন করবেন।',
+      };
+    }
+  } else {
+    return { success: false, message: 'অননুমোদিত অ্যাক্সেস।' };
+  }
+
+  lastLocalSavedMethodMutationAt = Date.now();
+  const now = new Date().toISOString();
+  method.managerId = methodManagerId;
   method.status = 'approved';
-  method.reviewedAt = new Date().toISOString();
+  method.reviewedAt = now;
   method.reviewedBy = adminUser.name;
-  method.adminNote = note || 'Admin verified account details and approved.';
+  method.adminNote =
+    note ||
+    (adminUser.role === 'manager'
+      ? 'Manager verified account details and approved.'
+      : 'Admin verified account details and approved.');
   method.rejectionReason = undefined;
+  method.updatedAt = now;
 
   saveToStorage(STORAGE_KEYS.SAVED_PAYMENT_METHODS, methods);
 
@@ -2409,10 +2648,11 @@ export function approveSavedPaymentMethod(
     targetType: 'system',
     targetId: method.id,
     targetName: `${method.userName} - ${method.method}`,
-    details: `Admin ${adminUser.name} approved ${method.method} payment method for ${method.userName} (${method.userRole}).`,
+    details: `${adminUser.role === 'manager' ? 'Manager' : 'Admin'} ${adminUser.name} approved ${method.method} payment method for ${method.userName} (${method.userRole}).`,
   });
 
   notifyListeners();
+  void syncSavedMethodToServer(method);
   return {
     success: true,
     message: `${method.userName}-এর ${method.method} পেমেন্ট মেথডটি সফলভাবে অনুমোদন (Approved) করা হয়েছে!`,
@@ -2430,10 +2670,37 @@ export function rejectSavedPaymentMethod(
     return { success: false, message: 'পেমেন্ট মেথড পাওয়া যায়নি।' };
   }
 
+  const owner = getAllUsers().find((u) => u.id === method.userId);
+  const methodManagerId =
+    method.managerId ||
+    (owner?.role === 'publisher' ? owner.assignedManagerId || owner.referredByManagerId : undefined);
+
+  if (adminUser.role === 'manager') {
+    if (method.userId === adminUser.id || methodManagerId !== adminUser.id) {
+      return {
+        success: false,
+        message: 'আপনি শুধুমাত্র আপনার রেফার করা ইউজারদের পেমেন্ট মেথড বাতিল করতে পারবেন।',
+      };
+    }
+  } else if (adminUser.role === 'super_admin') {
+    if (methodManagerId) {
+      return {
+        success: false,
+        message: 'ম্যানেজার রেফারকৃত ইউজারদের পেমেন্ট মেথড শুধুমাত্র সংশ্লিষ্ট ম্যানেজার অনুমোদন/বাতিল করবেন।',
+      };
+    }
+  } else {
+    return { success: false, message: 'অননুমোদিত অ্যাক্সেস।' };
+  }
+
+  lastLocalSavedMethodMutationAt = Date.now();
+  const now = new Date().toISOString();
+  method.managerId = methodManagerId;
   method.status = 'rejected';
-  method.reviewedAt = new Date().toISOString();
+  method.reviewedAt = now;
   method.reviewedBy = adminUser.name;
   method.rejectionReason = reason;
+  method.updatedAt = now;
 
   saveToStorage(STORAGE_KEYS.SAVED_PAYMENT_METHODS, methods);
 
@@ -2446,10 +2713,11 @@ export function rejectSavedPaymentMethod(
     targetId: method.id,
     targetName: `${method.userName} - ${method.method}`,
     reason: reason,
-    details: `Admin ${adminUser.name} rejected ${method.method} payment method for ${method.userName}. Reason: ${reason}`,
+    details: `${adminUser.role === 'manager' ? 'Manager' : 'Admin'} ${adminUser.name} rejected ${method.method} payment method for ${method.userName}. Reason: ${reason}`,
   });
 
   notifyListeners();
+  void syncSavedMethodToServer(method);
   return {
     success: true,
     message: `${method.userName}-এর ${method.method} পেমেন্ট মেথডটি বাতিল (Rejected) করা হয়েছে।`,
@@ -2540,7 +2808,7 @@ export function recordClick(params: {
     offerName: resolvedName,
     publisherId: params.publisherId,
     publisherName: publisher?.name || 'Publisher',
-    managerId: publisher?.assignedManagerId,
+    managerId: publisher?.assignedManagerId || publisher?.referredByManagerId,
     ip: params.ip || '103.205.132.89',
     country: params.country || 'US',
     device: params.device || 'Mobile / Android',
@@ -2926,9 +3194,13 @@ export function createPaymentRequest(params: {
   const bdtExchangeRate = settings.bdtExchangeRate || 122.5;
   const bdtAmount = Number((netAmount * bdtExchangeRate).toFixed(2));
 
+  lastLocalPaymentMutationAt = Date.now();
+  lastLocalUserMutationAt = Date.now();
+  const now = new Date().toISOString();
+
   // Reserve the balance immediately from user's OWN account
   user.balance.available = Number((user.balance.available - params.amount).toFixed(2));
-  user.updatedAt = new Date().toISOString();
+  user.updatedAt = now;
   saveToStorage(STORAGE_KEYS.USERS, users);
   void upsertUserOnServer(user);
 
@@ -2946,7 +3218,8 @@ export function createPaymentRequest(params: {
     bdtAmount,
     bdtExchangeRate,
     status: 'pending',
-    requestedAt: new Date().toISOString(),
+    requestedAt: now,
+    updatedAt: now,
     fee,
     adminCommissionRate: commissionRate,
     netAmount,
@@ -2956,7 +3229,7 @@ export function createPaymentRequest(params: {
 
   // Financial ledger entry for reserved balance
   const ledger = getFinancialLedger();
-  ledger.unshift({
+  const ledgerEntry: FinancialLedgerEntry = {
     id: `led_req_${Date.now()}`,
     publisherId: user.id,
     publisherName: user.name,
@@ -2965,9 +3238,10 @@ export function createPaymentRequest(params: {
     balanceAfter: user.balance.available,
     referenceId: newReq.id,
     description: `Reserved for ${params.paymentMethod} withdrawal (${params.accountDetails}) • Net: $${netAmount.toFixed(2)} USD (≈ ৳${bdtAmount.toLocaleString()} BDT)`,
-    timestamp: new Date().toISOString(),
+    timestamp: now,
     performedBy: user.name,
-  });
+  };
+  ledger.unshift(ledgerEntry);
   saveToStorage(STORAGE_KEYS.LEDGER, ledger);
 
   // Optional: Auto-save payment method for future withdrawals
@@ -2995,6 +3269,11 @@ export function createPaymentRequest(params: {
   }
 
   notifyListeners();
+  void syncPaymentToServer('/api/payments/submit', {
+    payment: newReq,
+    ledgerEntry,
+    updatedUser: user,
+  });
 
   return {
     success: true,
@@ -3047,6 +3326,8 @@ export function markPaymentPaid(
   channel?: string,
   exchangeRate?: number
 ): void {
+  lastLocalPaymentMutationAt = Date.now();
+  lastLocalUserMutationAt = Date.now();
   const payments = getPaymentRequests();
   const req = payments.find((p) => p.id === paymentId);
   if (!req) return;
@@ -3056,10 +3337,12 @@ export function markPaymentPaid(
   const netUSD = req.netAmount ?? (req.amount - (req.fee || 0));
   const bdtAmount = Number((netUSD * bdtRate).toFixed(2));
   const finalGateway = (channel as PaymentMethod) || req.paymentMethod;
+  const now = new Date().toISOString();
 
   req.status = 'paid';
   req.trxId = trxId;
-  req.processedAt = new Date().toISOString();
+  req.processedAt = now;
+  req.updatedAt = now;
   req.adminNote = note;
   req.disbursedBy = adminUser.name;
   req.bdtExchangeRate = bdtRate;
@@ -3069,13 +3352,13 @@ export function markPaymentPaid(
 
   const users = getAllUsers();
   const publisher = users.find((u) => u.id === req.publisherId);
+  let adminUserObj: User | undefined;
+  let paidLedgerEntry: FinancialLedgerEntry | undefined;
   if (publisher) {
-    const now = new Date().toISOString();
     publisher.balance.paid = Number((publisher.balance.paid + req.amount).toFixed(2));
     publisher.updatedAt = now;
 
     // Credit admin commission profit to Admin's own account when affiliate payout is marked paid
-    let adminUserObj: User | undefined;
     if (req.fee && req.fee > 0 && req.userRole !== 'super_admin') {
       adminUserObj = users.find((u) => u.id === adminUser.id || u.role === 'super_admin');
       if (adminUserObj) {
@@ -3092,7 +3375,7 @@ export function markPaymentPaid(
     }
 
     const ledger = getFinancialLedger();
-    ledger.unshift({
+    paidLedgerEntry = {
       id: `led_paid_${Date.now()}`,
       publisherId: publisher.id,
       publisherName: publisher.name,
@@ -3101,10 +3384,11 @@ export function markPaymentPaid(
       balanceAfter: publisher.balance.available,
       referenceId: req.id,
       description: `Completed ${finalGateway} payout: $${netUSD.toFixed(2)} USD (≈ ৳${bdtAmount.toLocaleString()} BDT) • TrxID: ${trxId}`,
-      timestamp: new Date().toISOString(),
+      timestamp: now,
       performedBy: adminUser.name,
       adminReason: note,
-    });
+    };
+    ledger.unshift(paidLedgerEntry);
     saveToStorage(STORAGE_KEYS.LEDGER, ledger);
   }
 
@@ -3121,6 +3405,12 @@ export function markPaymentPaid(
   });
 
   notifyListeners();
+  void syncPaymentToServer('/api/payments/update', {
+    payment: req,
+    ledgerEntry: paidLedgerEntry,
+    recipientUser: publisher,
+    adminUserObj,
+  });
 }
 
 // Admin Direct Disbursal to any User or Manager - Guarded against unauthorized deduction
@@ -3146,26 +3436,31 @@ export function rejectPaymentRequest(
   reason: string,
   adminUser: User
 ): void {
+  lastLocalPaymentMutationAt = Date.now();
+  lastLocalUserMutationAt = Date.now();
   const payments = getPaymentRequests();
   const req = payments.find((p) => p.id === paymentId);
   if (!req) return;
 
+  const now = new Date().toISOString();
   req.status = 'rejected';
   req.rejectionReason = reason;
-  req.processedAt = new Date().toISOString();
+  req.processedAt = now;
+  req.updatedAt = now;
   saveToStorage(STORAGE_KEYS.PAYMENTS, payments);
 
   // Restore the reserved balance back to Available Balance
   const users = getAllUsers();
   const publisher = users.find((u) => u.id === req.publisherId);
+  let refundLedgerEntry: FinancialLedgerEntry | undefined;
   if (publisher) {
-    publisher.balance.available += req.amount;
-    publisher.updatedAt = new Date().toISOString();
+    publisher.balance.available = Number((publisher.balance.available + req.amount).toFixed(2));
+    publisher.updatedAt = now;
     saveToStorage(STORAGE_KEYS.USERS, users);
     void upsertUserOnServer(publisher);
 
     const ledger = getFinancialLedger();
-    ledger.unshift({
+    refundLedgerEntry = {
       id: `led_ref_${Date.now()}`,
       publisherId: publisher.id,
       publisherName: publisher.name,
@@ -3174,9 +3469,10 @@ export function rejectPaymentRequest(
       balanceAfter: publisher.balance.available,
       referenceId: req.id,
       description: `Refunded reserved balance for rejected payment (${reason})`,
-      timestamp: new Date().toISOString(),
+      timestamp: now,
       performedBy: adminUser.name,
-    });
+    };
+    ledger.unshift(refundLedgerEntry);
     saveToStorage(STORAGE_KEYS.LEDGER, ledger);
   }
 
@@ -3193,6 +3489,11 @@ export function rejectPaymentRequest(
   });
 
   notifyListeners();
+  void syncPaymentToServer('/api/payments/update', {
+    payment: req,
+    ledgerEntry: refundLedgerEntry,
+    recipientUser: publisher,
+  });
 }
 
 async function syncChatToServer(payload: {
@@ -3722,8 +4023,13 @@ export function getAllSmartlinks(): Smartlink[] {
   if (filtered.length !== stored.length) hasChanged = true;
 
   filtered.forEach((sl) => {
-    if (sl.requiresApplication !== true) {
-      sl.requiresApplication = true;
+    if (!sl.approvalMode) {
+      sl.approvalMode = sl.requiresApplication === false ? 'instant' : 'manual';
+      hasChanged = true;
+    }
+    const expectedRequiresApp = sl.approvalMode !== 'instant';
+    if (sl.requiresApplication !== expectedRequiresApp) {
+      sl.requiresApplication = expectedRequiresApp;
       hasChanged = true;
     }
   });
@@ -3753,10 +4059,16 @@ export function saveSmartlink(
   if (smartlinkData.id) {
     const idx = list.findIndex((s) => s.id === smartlinkData.id);
     if (idx !== -1) {
+      const nextApprovalMode =
+        smartlinkData.approvalMode ??
+        list[idx].approvalMode ??
+        (smartlinkData.requiresApplication === false ? 'instant' : 'manual');
+      const nextRequiresApplication = nextApprovalMode !== 'instant';
       updated = {
         ...list[idx],
         ...smartlinkData,
-        requiresApplication: true,
+        approvalMode: nextApprovalMode,
+        requiresApplication: nextRequiresApplication,
         externalBaseUrl: cleanedExternalUrl,
         createdAt: list[idx].createdAt,
         updatedAt: nowIso,
@@ -3771,6 +4083,9 @@ export function saveSmartlink(
       : `SL-${smartlinkData.vertical.substring(0, 3).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`;
 
     const origin = getAppOrigin();
+    const nextApprovalMode =
+      smartlinkData.approvalMode ?? (smartlinkData.requiresApplication === false ? 'instant' : 'manual');
+    const nextRequiresApplication = nextApprovalMode !== 'instant';
 
     updated = {
       id: `sl_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
@@ -3787,7 +4102,8 @@ export function saveSmartlink(
       cr: smartlinkData.cr ?? 6.2,
       activeOfferCount: smartlinkData.activeOfferCount ?? 15,
       status: smartlinkData.status || 'active',
-      requiresApplication: true,
+      approvalMode: nextApprovalMode,
+      requiresApplication: nextRequiresApplication,
       description: smartlinkData.description || 'AI smartlink dynamic traffic router.',
       termsAndConditions: smartlinkData.termsAndConditions || 'Comply with platform advertising standards.',
       trackingUrlTemplate: smartlinkData.trackingUrlTemplate || `${origin}/go/${code}?aff={pub_id}&sub1={sub1}&sub2={sub2}`,
@@ -3924,18 +4240,298 @@ export async function upsertUserOnServer(
   }
 }
 
+let lastLocalDeviceMutationAt = 0;
+
+function upsertLocalDeviceRecord(incoming: TrackedDevice): TrackedDevice {
+  const list = loadFromStorage<TrackedDevice[]>(STORAGE_KEYS.DEVICES, []);
+  const idx = list.findIndex(
+    (d) =>
+      d.id === incoming.id ||
+      (incoming.hardwareHash && d.hardwareHash === incoming.hardwareHash)
+  );
+  if (idx !== -1) {
+    const prev = list[idx];
+    const userIds = Array.from(new Set([...(prev.userIds || []), ...(incoming.userIds || [])]));
+    const userEmails = Array.from(new Set([...(prev.userEmails || []), ...(incoming.userEmails || [])]));
+    const prevTs = Date.parse(prev.updatedAt || prev.lastSeenAt || prev.createdAt || '0') || 0;
+    const inTs = Date.parse(incoming.updatedAt || incoming.lastSeenAt || incoming.createdAt || '0') || 0;
+    const merged: TrackedDevice = {
+      ...(inTs >= prevTs ? { ...prev, ...incoming } : { ...incoming, ...prev }),
+      id: prev.id,
+      userIds,
+      userEmails,
+      accountCount: Math.max(userIds.length, userEmails.length, Number(incoming.accountCount || 0), Number(prev.accountCount || 0)),
+    };
+    list[idx] = merged;
+    saveToStorage(STORAGE_KEYS.DEVICES, list);
+    return merged;
+  }
+  const next = [incoming, ...list];
+  saveToStorage(STORAGE_KEYS.DEVICES, next);
+  return incoming;
+}
+
+export function getAllDevices(): TrackedDevice[] {
+  const stored = loadFromStorage<TrackedDevice[]>(STORAGE_KEYS.DEVICES, []);
+  const users = getAllUsers();
+  const map = new Map<string, TrackedDevice>();
+
+  stored.forEach((d) => {
+    if (!d?.id) return;
+    map.set(d.id, {
+      ...d,
+      userIds: Array.isArray(d.userIds) ? d.userIds : [],
+      userEmails: Array.isArray(d.userEmails) ? d.userEmails : [],
+      accountCount: Math.max(
+        Array.isArray(d.userIds) ? d.userIds.length : 0,
+        Array.isArray(d.userEmails) ? d.userEmails.length : 0,
+        Number(d.accountCount || 0)
+      ),
+      locked: Boolean(d.locked),
+    });
+  });
+
+  // Backfill or link any users that already carry a deviceId
+  users.forEach((u) => {
+    if (!u.deviceId || u.role === 'super_admin') return;
+    const existing = map.get(u.deviceId);
+    const emailLower = (u.email || '').trim().toLowerCase();
+    if (existing) {
+      const userIds = Array.from(new Set([...existing.userIds, u.id]));
+      const userEmails = Array.from(new Set([...existing.userEmails, ...(emailLower ? [emailLower] : [])]));
+      existing.userIds = userIds;
+      existing.userEmails = userEmails;
+      existing.accountCount = Math.max(userIds.length, userEmails.length, existing.accountCount);
+      if (!existing.lastIp && u.registrationIp) existing.lastIp = u.registrationIp;
+      if (!existing.hardwareHash && u.hardwareHash) existing.hardwareHash = u.hardwareHash;
+      if (!existing.deviceLabel && u.deviceLabel) existing.deviceLabel = u.deviceLabel;
+    } else {
+      map.set(u.deviceId, {
+        id: u.deviceId,
+        hardwareHash: u.hardwareHash || u.deviceId,
+        deviceLabel: u.deviceLabel || 'Web Device',
+        lastIp: u.registrationIp,
+        userIds: [u.id],
+        userEmails: emailLower ? [emailLower] : [],
+        accountCount: 1,
+        locked: false,
+        lastSeenAt: u.updatedAt || u.createdAt,
+        createdAt: u.createdAt,
+        updatedAt: u.updatedAt || u.createdAt,
+      });
+    }
+  });
+
+  return Array.from(map.values()).sort((a, b) => {
+    if (a.locked !== b.locked) return a.locked ? -1 : 1;
+    if (b.accountCount !== a.accountCount) return b.accountCount - a.accountCount;
+    return Date.parse(b.lastSeenAt || b.updatedAt || '0') - Date.parse(a.lastSeenAt || a.updatedAt || '0');
+  });
+}
+
+export function isClientDeviceLocked(
+  deviceId?: string,
+  hardwareHash?: string
+): TrackedDevice | undefined {
+  const info =
+    deviceId || hardwareHash
+      ? { deviceId: deviceId || '', hardwareHash: hardwareHash || '' }
+      : getOrCreateClientDeviceInfo();
+  const devices = getAllDevices();
+  return devices.find(
+    (d) =>
+      d.locked &&
+      ((info.deviceId && d.id === info.deviceId) ||
+        (info.hardwareHash && d.hardwareHash === info.hardwareHash))
+  );
+}
+
+export async function lockDeviceByAdmin(
+  opts: {
+    deviceId: string;
+    hardwareHash?: string;
+    deviceLabel?: string;
+    userId?: string;
+    email?: string;
+    reason?: string;
+  },
+  adminUser: User
+): Promise<{ success: boolean; device?: TrackedDevice; error?: string }> {
+  if (adminUser.role !== 'super_admin') {
+    return { success: false, error: 'শুধুমাত্র সুপার অ্যাডমিন ডিভাইস লক করতে পারবেন।' };
+  }
+  const cleanId = String(opts.deviceId || '').trim();
+  if (!cleanId) {
+    return { success: false, error: 'ডিভাইস আইডি পাওয়া যায়নি।' };
+  }
+
+  lastLocalDeviceMutationAt = Date.now();
+  const now = new Date().toISOString();
+  const lockReason =
+    String(opts.reason || '').trim() ||
+    'একই ডিভাইস থেকে একাধিক অ্যাকাউন্ট তৈরির কারণে অ্যাডমিন কর্তৃক লক করা হয়েছে।';
+
+  const devices = getAllDevices();
+  const existing = devices.find(
+    (d) => d.id === cleanId || (opts.hardwareHash && d.hardwareHash === opts.hardwareHash)
+  );
+  const nextDevice: TrackedDevice = existing
+    ? {
+        ...existing,
+        locked: true,
+        lockedAt: now,
+        lockedBy: adminUser.name,
+        lockReason,
+        userIds: Array.from(new Set([...existing.userIds, ...(opts.userId ? [opts.userId] : [])])),
+        userEmails: Array.from(
+          new Set([...existing.userEmails, ...(opts.email ? [opts.email.toLowerCase()] : [])])
+        ),
+        updatedAt: now,
+      }
+    : {
+        id: cleanId,
+        hardwareHash: opts.hardwareHash || cleanId,
+        deviceLabel: opts.deviceLabel || 'Web Device',
+        userIds: opts.userId ? [opts.userId] : [],
+        userEmails: opts.email ? [opts.email.toLowerCase()] : [],
+        accountCount: opts.userId || opts.email ? 1 : 0,
+        locked: true,
+        lockedAt: now,
+        lockedBy: adminUser.name,
+        lockReason,
+        blockedAttempts: 0,
+        lastSeenAt: now,
+        createdAt: now,
+        updatedAt: now,
+      };
+  nextDevice.accountCount = Math.max(
+    nextDevice.userIds.length,
+    nextDevice.userEmails.length,
+    nextDevice.accountCount
+  );
+
+  const saved = upsertLocalDeviceRecord(nextDevice);
+  addAuditLog({
+    adminId: adminUser.id,
+    adminName: adminUser.name,
+    adminEmail: adminUser.email,
+    action: 'DEVICE_LOCKED_BY_ADMIN',
+    targetType: 'system',
+    targetId: saved.id,
+    targetName: saved.deviceLabel,
+    reason: lockReason,
+    details: `Admin locked device ${saved.id} (${saved.userEmails.join(', ') || 'No emails'}). New registrations blocked until unlocked.`,
+  });
+  notifyListeners();
+
+  if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
+    try {
+      const res = await fetch('/api/devices/lock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          deviceId: saved.id,
+          hardwareHash: saved.hardwareHash,
+          deviceLabel: saved.deviceLabel,
+          userId: opts.userId,
+          email: opts.email,
+          lockReason,
+          adminId: adminUser.id,
+        }),
+      });
+      const payload = await res.json().catch(() => null);
+      if (res.ok && payload?.device) {
+        const synced = upsertLocalDeviceRecord(payload.device as TrackedDevice);
+        notifyListeners();
+        return { success: true, device: synced };
+      }
+    } catch {
+      // Keep local update & queue full sync
+    }
+  }
+  void syncConfigToServer(true);
+  return { success: true, device: saved };
+}
+
+export async function unlockDeviceByAdmin(
+  deviceId: string,
+  adminUser: User
+): Promise<{ success: boolean; device?: TrackedDevice; error?: string }> {
+  if (adminUser.role !== 'super_admin') {
+    return { success: false, error: 'শুধুমাত্র সুপার অ্যাডমিন ডিভাইস আনলক করতে পারবেন।' };
+  }
+  const cleanId = String(deviceId || '').trim();
+  if (!cleanId) {
+    return { success: false, error: 'ডিভাইস আইডি পাওয়া যায়নি।' };
+  }
+
+  lastLocalDeviceMutationAt = Date.now();
+  const now = new Date().toISOString();
+  const devices = getAllDevices();
+  const target = devices.find((d) => d.id === cleanId);
+  if (!target) {
+    return { success: false, error: 'ডিভাইস রেকর্ড পাওয়া যায়নি।' };
+  }
+
+  const unlocked: TrackedDevice = {
+    ...target,
+    locked: false,
+    lockedAt: undefined,
+    lockedBy: undefined,
+    lockReason: undefined,
+    updatedAt: now,
+  };
+  const nextList = devices.map((d) => (d.id === cleanId ? unlocked : d));
+  saveToStorage(STORAGE_KEYS.DEVICES, nextList);
+
+  addAuditLog({
+    adminId: adminUser.id,
+    adminName: adminUser.name,
+    adminEmail: adminUser.email,
+    action: 'DEVICE_UNLOCKED_BY_ADMIN',
+    targetType: 'system',
+    targetId: unlocked.id,
+    targetName: unlocked.deviceLabel,
+    details: `Admin unlocked device ${unlocked.id}. Registrations from this device are now allowed again.`,
+  });
+  notifyListeners();
+
+  if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
+    try {
+      const res = await fetch('/api/devices/unlock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceId: cleanId, adminId: adminUser.id }),
+      });
+      const payload = await res.json().catch(() => null);
+      if (res.ok && payload?.device) {
+        const serverDev = payload.device as TrackedDevice;
+        const reconciled = getAllDevices().map((d) => (d.id === serverDev.id ? serverDev : d));
+        saveToStorage(STORAGE_KEYS.DEVICES, reconciled);
+        notifyListeners();
+        return { success: true, device: serverDev };
+      }
+    } catch {
+      // Keep local update & queue full sync
+    }
+  }
+  void syncConfigToServer(true);
+  return { success: true, device: unlocked };
+}
+
 export async function loginUserWithServer(
   email: string,
   password: string
 ): Promise<{ success: boolean; user?: User; error?: string }> {
   const cleanEmail = email.trim().toLowerCase();
+  const deviceInfo = getOrCreateClientDeviceInfo();
 
   if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
     try {
       const res = await fetch('/api/users/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: cleanEmail, password }),
+        body: JSON.stringify({ email: cleanEmail, password, deviceInfo }),
       });
       const payload = await res.json().catch(() => null);
       if (res.status === 401 || res.status === 403) {
@@ -4021,12 +4617,12 @@ export async function deleteUserOnServer(payload: {
   }
 }
 
-export async function syncConfigToServer(): Promise<void> {
+export async function syncConfigToServer(forceAdminPush = false): Promise<void> {
   if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
   inFlightConfigSyncs += 1;
   try {
     const authUser = getAuthenticatedUser();
-    const isAdminSync = authUser?.role === 'super_admin';
+    const isAdminSync = forceAdminPush || authUser?.role === 'super_admin';
     if (!isAdminSync) return;
 
     const smartlinks = getAllSmartlinks();
@@ -4034,10 +4630,21 @@ export async function syncConfigToServer(): Promise<void> {
     const settings = getPlatformSettings();
     const users = getAllUsers();
     const managers = getAllManagers();
+    const savedPaymentMethods = getSavedPaymentMethods();
+    const deletedSavedMethodIds = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_SAVED_METHODS, []);
+    const payments = getPaymentRequests();
+    const ledger = getFinancialLedger().slice(0, 1000);
+    const invoices = getAllInvoices();
+    const devices = getAllDevices();
+    const clicks = getAllClicks().slice(0, 1000);
+    const conversions = getAllConversions().slice(0, 1000);
+    const conversations = getConversations();
+    const messages = getMessages().slice(-2000);
     const deletedUsers = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_USERS, []);
     const deletedManagers = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_MANAGERS, []);
     const deletedOffers = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_OFFERS, []);
     const deletedSmartlinks = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_SMARTLINKS, []);
+    const deletedConversations = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_CONVERSATIONS, []);
 
     await fetch('/api/sync/config', {
       method: 'POST',
@@ -4048,10 +4655,21 @@ export async function syncConfigToServer(): Promise<void> {
         offers,
         users,
         managers,
+        savedPaymentMethods,
+        deletedSavedMethodIds,
+        payments,
+        ledger,
+        invoices,
+        devices,
+        clicks,
+        conversions,
+        conversations,
+        messages,
         deletedUsers,
         deletedManagers,
         deletedOffers,
         deletedSmartlinks,
+        deletedConversations,
         registrationMode: settings.registrationMode,
         autoDailyMidnightReset: settings.autoDailyMidnightReset !== false,
         platformSettings: settings,
@@ -4085,8 +4703,22 @@ export async function pullServerEvents(): Promise<void> {
     const serverSmartlinks: Smartlink[] | undefined = Array.isArray(payload.smartlinks) ? payload.smartlinks : undefined;
     const serverClicks: TrackingClick[] = Array.isArray(payload.clicks) ? payload.clicks : [];
     const serverConversions: Conversion[] = Array.isArray(payload.conversions) ? payload.conversions : [];
+    const serverBootstrapped = payload.serverBootstrapped === true;
+    const currentAuthUser = getAuthenticatedUser();
+    const isAdminSession = currentAuthUser?.role === 'super_admin';
+
+    // Fresh server after Render redeploy (ephemeral disk wiped): NEVER wipe local browser/Firestore data!
+    if (!serverBootstrapped) {
+      if (isAdminSession && inFlightConfigSyncs === 0) {
+        void syncConfigToServer(true);
+      } else if (currentAuthUser && currentAuthUser.role !== 'super_admin') {
+        void upsertUserOnServer(currentAuthUser);
+      }
+      return;
+    }
 
     let changed = false;
+    let shouldPushLocalDiffToServer = false;
 
     // 0a. Sync deleted users & managers lists with server truth (case-insensitive)
     const serverDeletedUserSet = new Set(serverDeletedUsers.map((x) => String(x).toLowerCase()));
@@ -4168,6 +4800,28 @@ export async function pullServerEvents(): Promise<void> {
     if (canReconcileUsers && serverUsers.length > 0) {
       const reconciledById = new Map<string, User>();
       const reconciledByEmail = new Map<string, User>();
+      const serverIdSet = new Set(serverUsers.map((u) => u.id));
+      const serverEmailSet = new Set(
+        serverUsers.map((u) => (u.email || '').trim().toLowerCase()).filter(Boolean)
+      );
+
+      // Preserve non-deleted local users in Admin sessions so a fresh Render deploy + new registration never drops prior users
+      if (isAdminSession) {
+        localUsers.forEach((lu) => {
+          if (!lu?.id || !lu?.email) return;
+          const emailKey = lu.email.trim().toLowerCase();
+          const isSuperAdmin = lu.id === 'user_admin' || lu.role === 'super_admin';
+          if (!isSuperAdmin && (deletedUserSet.has(lu.id.toLowerCase()) || deletedUserSet.has(emailKey))) {
+            return;
+          }
+          const canonicalKey = isSuperAdmin ? 'user_admin' : lu.id;
+          reconciledById.set(canonicalKey, lu);
+          reconciledByEmail.set(emailKey, lu);
+          if (!serverIdSet.has(lu.id) && !serverEmailSet.has(emailKey)) {
+            shouldPushLocalDiffToServer = true;
+          }
+        });
+      }
 
       serverUsers.forEach((su) => {
         if (!su?.id || !su?.email) return;
@@ -4176,9 +4830,10 @@ export async function pullServerEvents(): Promise<void> {
         if (!isSuperAdmin && (deletedUserSet.has(su.id.toLowerCase()) || deletedUserSet.has(emailKey))) {
           return;
         }
-        const lu = localUsers.find(
-          (u) => u.id === su.id || u.email.trim().toLowerCase() === emailKey
-        );
+        const lu =
+          reconciledById.get(isSuperAdmin ? 'user_admin' : su.id) ||
+          reconciledByEmail.get(emailKey) ||
+          localUsers.find((u) => u.id === su.id || u.email.trim().toLowerCase() === emailKey);
         const mergedUser: User = isSuperAdmin
           ? {
               ...(lu || INITIAL_USERS[0]),
@@ -4202,10 +4857,8 @@ export async function pullServerEvents(): Promise<void> {
           : su;
 
         const canonicalKey = isSuperAdmin ? 'user_admin' : mergedUser.id;
-        if (!reconciledById.has(canonicalKey) && !reconciledByEmail.has(emailKey)) {
-          reconciledById.set(canonicalKey, mergedUser);
-          reconciledByEmail.set(emailKey, mergedUser);
-        }
+        reconciledById.set(canonicalKey, mergedUser);
+        reconciledByEmail.set(emailKey, mergedUser);
       });
 
       const nextUsers = Array.from(reconciledById.values());
@@ -4236,10 +4889,18 @@ export async function pullServerEvents(): Promise<void> {
           const statusDiffers = su.status !== lu.status || su.role !== lu.role;
           const credDiffers = su.email !== lu.email || su.password !== lu.password;
           const profileDiffers = (su.avatar || '') !== (lu.avatar || '') || (su.name || '') !== (lu.name || '');
+          const accessOrTeamDiffers =
+            JSON.stringify(su.approvedOffers || []) !== JSON.stringify(lu.approvedOffers || []) ||
+            JSON.stringify(su.pendingOffers || []) !== JSON.stringify(lu.pendingOffers || []) ||
+            JSON.stringify(su.approvedSmartlinks || []) !== JSON.stringify(lu.approvedSmartlinks || []) ||
+            JSON.stringify(su.pendingSmartlinks || []) !== JSON.stringify(lu.pendingSmartlinks || []) ||
+            JSON.stringify(su.permissions || null) !== JSON.stringify(lu.permissions || null) ||
+            JSON.stringify(su.balance || {}) !== JSON.stringify(lu.balance || {});
           if (
             serverTs > localTs ||
             statusDiffers ||
             (credDiffers && serverTs >= localTs) ||
+            (accessOrTeamDiffers && serverTs >= localTs) ||
             (isSuperAdmin && profileDiffers && serverTs >= localTs)
           ) {
             localUsers[idx] = isSuperAdmin
@@ -4286,6 +4947,27 @@ export async function pullServerEvents(): Promise<void> {
 
     if (canReconcileUsers && serverUsers.length > 0) {
       const reconciledMgrsByKey = new Map<string, ManagerProfile>();
+      const serverMgrKeys = new Set(serverManagers.map((m) => m.userId || m.id));
+
+      if (isAdminSession) {
+        localManagers.forEach((lm) => {
+          if (!lm?.id || !lm?.userId) return;
+          const emailKey = (lm.email || '').trim().toLowerCase();
+          if (
+            deletedMgrSet.has(lm.id.toLowerCase()) ||
+            deletedMgrSet.has(lm.userId.toLowerCase()) ||
+            (emailKey && deletedMgrSet.has(emailKey))
+          ) {
+            return;
+          }
+          const key = lm.userId || lm.id;
+          reconciledMgrsByKey.set(key, lm);
+          if (!serverMgrKeys.has(key)) {
+            shouldPushLocalDiffToServer = true;
+          }
+        });
+      }
+
       serverManagers.forEach((sm) => {
         if (!sm?.id || !sm?.userId) return;
         const emailKey = (sm.email || '').trim().toLowerCase();
@@ -4297,12 +4979,14 @@ export async function pullServerEvents(): Promise<void> {
           return;
         }
         const normalizedReferralUrl = sm.referralCode ? `${origin}/?ref=${sm.referralCode}` : sm.referralUrl;
-        const lm = localManagers.find(
-          (m) =>
-            m.userId === sm.userId ||
-            m.id === sm.id ||
-            (emailKey && (m.email || '').trim().toLowerCase() === emailKey)
-        );
+        const lm =
+          reconciledMgrsByKey.get(sm.userId || sm.id) ||
+          localManagers.find(
+            (m) =>
+              m.userId === sm.userId ||
+              m.id === sm.id ||
+              (emailKey && (m.email || '').trim().toLowerCase() === emailKey)
+          );
         const serverTs = sm.updatedAt ? Date.parse(sm.updatedAt) : 0;
         const localTs = lm?.updatedAt ? Date.parse(lm.updatedAt) : 0;
         const mergedMgr: ManagerProfile =
@@ -4727,8 +5411,170 @@ export async function pullServerEvents(): Promise<void> {
       }
     }
 
+    // 4. Reconcile Saved Payment Methods, Payment Requests & Ledger across browsers
+    const serverDeletedSavedIds: string[] = Array.isArray(payload.deletedSavedMethodIds)
+      ? payload.deletedSavedMethodIds
+      : [];
+    const localDeletedSavedIds = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_SAVED_METHODS, []);
+    const mergedDeletedSavedIds = Array.from(new Set([...localDeletedSavedIds, ...serverDeletedSavedIds]));
+    if (JSON.stringify(mergedDeletedSavedIds) !== JSON.stringify(localDeletedSavedIds)) {
+      saveToStorage(STORAGE_KEYS.DELETED_SAVED_METHODS, mergedDeletedSavedIds);
+      changed = true;
+    }
+    const deletedSavedSet = new Set(mergedDeletedSavedIds);
+
+    const serverSavedMethods: SavedPaymentMethod[] = Array.isArray(payload.savedPaymentMethods)
+      ? payload.savedPaymentMethods
+      : [];
+    if (lastLocalSavedMethodMutationAt <= pullStartedAt) {
+      const localSavedMethods = getSavedPaymentMethods();
+      const mapSaved = new Map<string, SavedPaymentMethod>();
+      localSavedMethods.forEach((m) => {
+        if (m?.id && !deletedSavedSet.has(m.id)) {
+          mapSaved.set(m.id, m);
+        }
+      });
+      serverSavedMethods.forEach((sm) => {
+        if (!sm?.id || deletedSavedSet.has(sm.id)) return;
+        const existing = mapSaved.get(sm.id);
+        if (!existing) {
+          mapSaved.set(sm.id, sm);
+        } else {
+          const existingTs = Date.parse(existing.updatedAt || existing.reviewedAt || existing.createdAt || '0') || 0;
+          const serverTs = Date.parse(sm.updatedAt || sm.reviewedAt || sm.createdAt || '0') || 0;
+          if (serverTs >= existingTs) {
+            mapSaved.set(sm.id, { ...existing, ...sm });
+          }
+        }
+      });
+      const nextSaved = Array.from(mapSaved.values()).sort(
+        (a, b) => Date.parse(b.createdAt || '0') - Date.parse(a.createdAt || '0')
+      );
+      if (JSON.stringify(nextSaved) !== JSON.stringify(localSavedMethods)) {
+        saveToStorage(STORAGE_KEYS.SAVED_PAYMENT_METHODS, nextSaved);
+        changed = true;
+      }
+    }
+
+    const serverPayments: PaymentRequest[] = Array.isArray(payload.payments) ? payload.payments : [];
+    const serverLedger: FinancialLedgerEntry[] = Array.isArray(payload.ledger) ? payload.ledger : [];
+    if (lastLocalPaymentMutationAt <= pullStartedAt) {
+      if (serverPayments.length > 0) {
+        const localPayments = getPaymentRequests();
+        const payMap = new Map<string, PaymentRequest>();
+        localPayments.forEach((p) => {
+          if (p?.id) payMap.set(p.id, p);
+        });
+        serverPayments.forEach((sp) => {
+          if (!sp?.id) return;
+          const existing = payMap.get(sp.id);
+          if (!existing) {
+            payMap.set(sp.id, sp);
+          } else {
+            const existingTs = Date.parse(existing.updatedAt || existing.processedAt || existing.requestedAt || '0') || 0;
+            const serverTs = Date.parse(sp.updatedAt || sp.processedAt || sp.requestedAt || '0') || 0;
+            if (serverTs >= existingTs) {
+              payMap.set(sp.id, { ...existing, ...sp });
+            }
+          }
+        });
+        const nextPayments = Array.from(payMap.values()).sort(
+          (a, b) => Date.parse(b.requestedAt || '0') - Date.parse(a.requestedAt || '0')
+        );
+        if (JSON.stringify(nextPayments) !== JSON.stringify(localPayments)) {
+          saveToStorage(STORAGE_KEYS.PAYMENTS, nextPayments);
+          changed = true;
+        }
+      }
+
+      if (serverLedger.length > 0) {
+        const localLedger = getFinancialLedger();
+        const ledMap = new Map<string, FinancialLedgerEntry>();
+        localLedger.forEach((l) => {
+          if (l?.id) ledMap.set(l.id, l);
+        });
+        serverLedger.forEach((sl) => {
+          if (sl?.id && !ledMap.has(sl.id)) {
+            ledMap.set(sl.id, sl);
+          }
+        });
+        const nextLedger = Array.from(ledMap.values())
+          .sort((a, b) => Date.parse(b.timestamp || '0') - Date.parse(a.timestamp || '0'))
+          .slice(0, 1000);
+        if (JSON.stringify(nextLedger) !== JSON.stringify(localLedger)) {
+          saveToStorage(STORAGE_KEYS.LEDGER, nextLedger);
+          changed = true;
+        }
+      }
+      const serverInvoices: Invoice[] = Array.isArray(payload.invoices) ? payload.invoices : [];
+      if (serverInvoices.length > 0) {
+        const localInvoices = getAllInvoices();
+        const invMap = new Map<string, Invoice>();
+        localInvoices.forEach((inv) => {
+          if (inv?.id) invMap.set(inv.id, inv);
+        });
+        serverInvoices.forEach((sinv) => {
+          if (!sinv?.id) return;
+          const existing = invMap.get(sinv.id);
+          if (!existing) {
+            invMap.set(sinv.id, sinv);
+          } else {
+            const exTs = Date.parse(existing.approvedAt || existing.createdAt || '0') || 0;
+            const svTs = Date.parse(sinv.approvedAt || sinv.createdAt || '0') || 0;
+            if (svTs >= exTs) {
+              invMap.set(sinv.id, { ...existing, ...sinv });
+            }
+          }
+        });
+        const nextInvoices = Array.from(invMap.values()).sort(
+          (a, b) => Date.parse(b.createdAt || '0') - Date.parse(a.createdAt || '0')
+        );
+        if (JSON.stringify(nextInvoices) !== JSON.stringify(localInvoices)) {
+          saveToStorage(STORAGE_KEYS.INVOICES, nextInvoices);
+          changed = true;
+        }
+      }
+    }
+
+    // 5. Reconcile tracked devices & lock status across browsers
+    const serverDevices: TrackedDevice[] = Array.isArray(payload.devices) ? payload.devices : [];
+    if (lastLocalDeviceMutationAt <= pullStartedAt && serverDevices.length > 0) {
+      const localDevices = getAllDevices();
+      const devMap = new Map<string, TrackedDevice>();
+      localDevices.forEach((d) => {
+        if (d?.id) devMap.set(d.id, d);
+      });
+      serverDevices.forEach((sd) => {
+        if (!sd?.id) return;
+        const existing = devMap.get(sd.id);
+        if (!existing) {
+          devMap.set(sd.id, sd);
+        } else {
+          const exTs = Date.parse(existing.updatedAt || existing.lastSeenAt || existing.createdAt || '0') || 0;
+          const svTs = Date.parse(sd.updatedAt || sd.lastSeenAt || sd.createdAt || '0') || 0;
+          const mergedUserIds = Array.from(new Set([...(existing.userIds || []), ...(sd.userIds || [])]));
+          const mergedEmails = Array.from(new Set([...(existing.userEmails || []), ...(sd.userEmails || [])]));
+          const winner = svTs >= exTs ? { ...existing, ...sd } : { ...sd, ...existing };
+          devMap.set(sd.id, {
+            ...winner,
+            userIds: mergedUserIds,
+            userEmails: mergedEmails,
+            accountCount: Math.max(mergedUserIds.length, mergedEmails.length, Number(winner.accountCount || 0)),
+          });
+        }
+      });
+      const nextDevices = Array.from(devMap.values());
+      if (JSON.stringify(nextDevices) !== JSON.stringify(localDevices)) {
+        saveToStorage(STORAGE_KEYS.DEVICES, nextDevices);
+        changed = true;
+      }
+    }
+
     if (changed) {
       notifyListeners();
+    }
+    if (shouldPushLocalDiffToServer && isAdminSession && inFlightConfigSyncs === 0) {
+      void syncConfigToServer(true);
     }
   } catch {
     // Ignore transient network errors

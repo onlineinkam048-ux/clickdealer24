@@ -108,29 +108,31 @@ export const KeyMetricsGrid: React.FC<KeyMetricsGridProps> = ({
       )}
 
       {/* 5-Card Responsive Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
-        {metrics.map((m) => (
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
+        {metrics.map((m, idx) => (
           <div
             key={m.id}
-            className={`bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-lg transition-all duration-200 ${m.borderHover} flex flex-col justify-between`}
+            className={`bg-slate-900/90 border border-slate-800 rounded-2xl p-3 sm:p-4 shadow-lg transition-all duration-200 ${m.borderHover} flex flex-col justify-between min-w-0 ${
+              idx === metrics.length - 1 ? 'col-span-2 sm:col-span-1' : ''
+            }`}
           >
-            <div className="flex items-center justify-between text-slate-400 text-xs">
-              <span className="font-semibold text-slate-300 text-[11px] uppercase tracking-wide">
+            <div className="flex items-center justify-between gap-1.5 text-slate-400 text-xs">
+              <span className="font-semibold text-slate-300 text-[10px] sm:text-[11px] uppercase tracking-wide truncate">
                 {m.label}
               </span>
-              <div className="p-1.5 rounded-lg bg-slate-800/80 border border-slate-700/60">
+              <div className="p-1.5 rounded-lg bg-slate-800/80 border border-slate-700/60 shrink-0">
                 {m.icon}
               </div>
             </div>
 
-            <div className="mt-3">
+            <div className="mt-2.5 sm:mt-3 min-w-0">
               <span
-                className={`text-2xl font-black tracking-tight font-mono ${m.colorClass}`}
+                className={`text-lg sm:text-2xl font-black tracking-tight font-mono break-words ${m.colorClass}`}
               >
                 {m.value}
               </span>
-              <p className="text-[10px] text-slate-400 mt-1 flex items-center">
-                <span className="w-1 h-1 rounded-full bg-slate-500 mr-1.5" />
+              <p className="text-[10px] text-slate-400 mt-1 flex items-center truncate">
+                <span className="w-1 h-1 rounded-full bg-slate-500 mr-1.5 shrink-0" />
                 {m.subtext}
               </p>
             </div>

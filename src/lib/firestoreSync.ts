@@ -19,6 +19,7 @@ import {
   getAllAuditLogs,
   getAllClicks,
   getAllConversions,
+  getAllDevices,
   getAllInvoices,
   getAllManagers,
   getAllOffers,
@@ -50,6 +51,7 @@ import type {
   PlatformSettings,
   SavedPaymentMethod,
   Smartlink,
+  TrackedDevice,
   TrackingClick,
   User,
 } from '../types';
@@ -76,6 +78,7 @@ export interface FirestoreSyncSummary {
     ledger: number;
     auditLogs: number;
     conversations: number;
+    devices?: number;
   };
   timestamp: string;
 }
@@ -322,6 +325,10 @@ function buildUserPayload(u: User): { docId: string; data: Record<string, unknow
     referralCode: clampStr(u.referralCode, 64),
     referredByManagerId: clampStr(u.referredByManagerId, 128),
     assignedManagerId: clampStr(u.assignedManagerId, 128),
+    deviceId: clampStr(u.deviceId, 128),
+    hardwareHash: clampStr(u.hardwareHash, 128),
+    deviceLabel: clampStr(u.deviceLabel, 160),
+    registrationIp: clampStr(u.registrationIp, 64),
     balance: {
       total: clampNum(u.balance?.total, 0),
       paid: clampNum(u.balance?.paid, 0),
@@ -335,6 +342,7 @@ function buildUserPayload(u: User): { docId: string; data: Record<string, unknow
     pendingOffers,
     approvedSmartlinks: clampStrArray(u.approvedSmartlinks, 500, 128),
     pendingSmartlinks,
+    permissions: u.permissions ? { ...u.permissions } : undefined,
     joinedAt: clampStr(u.createdAt, 64),
   });
 
@@ -366,6 +374,7 @@ function buildManagerPayload(m: ManagerProfile): { docId: string; data: Record<s
     assignedPublisherCount: clampNum(m.assignedPublisherCount, 0),
     status: VALID_USER_STATUSES.has(m.status) ? m.status : 'active',
     totalTeamRevenue: clampNum(m.totalTeamRevenue, 0),
+    permissions: m.permissions ? { ...m.permissions } : undefined,
   });
   return { docId, data };
 }
@@ -435,6 +444,7 @@ function buildSmartlinkPayload(s: Smartlink): { docId: string; data: Record<stri
     totalConversions: clampNum(s.totalConversions, 0),
     totalRevenue: clampNum(s.totalRevenue, 0),
     externalBaseUrl: clampStr(s.externalBaseUrl, 1500),
+    approvalMode: s.approvalMode && VALID_APPROVAL_MODES.has(s.approvalMode) ? s.approvalMode : undefined,
     requiresApplication: typeof s.requiresApplication === 'boolean' ? s.requiresApplication : undefined,
     recordedAt: clampStr(s.createdAt, 64),
   });
@@ -538,6 +548,7 @@ function buildSavedMethodPayload(
     wireDetails: clampStr(m.wireDetails, 500),
     isDefault: Boolean(m.isDefault),
     status: VALID_METHOD_STATUSES.has(m.status) ? m.status : 'pending',
+    managerId: clampStr(m.managerId, 128),
     adminNote: clampStr(m.adminNote, 500),
     rejectionReason: clampStr(m.rejectionReason, 500),
     recordedAt: clampStr(m.createdAt, 64),
@@ -639,6 +650,27 @@ function buildMessagePayload(
   return { docId, data };
 }
 
+function buildDevicePayload(d: TrackedDevice): { docId: string; data: Record<string, unknown> } {
+  const docId = toSafeDocId(d.id, 'dev_item');
+  const data = stripUndefined({
+    id: docId,
+    hardwareHash: clampReqStr(d.hardwareHash, 128, docId),
+    deviceLabel: clampStr(d.deviceLabel, 160) || 'Web Device',
+    lastIp: clampStr(d.lastIp, 64) || '',
+    userIds: clampStrArray(d.userIds, 200, 128),
+    userEmails: clampStrArray(d.userEmails, 200, 160),
+    accountCount: clampNum(d.accountCount, 0),
+    locked: Boolean(d.locked),
+    lockedAt: d.locked ? clampStr(d.lockedAt, 64) || '' : '',
+    lockedBy: d.locked ? clampStr(d.lockedBy, 160) || '' : '',
+    lockReason: d.locked ? clampStr(d.lockReason, 500) || '' : '',
+    blockedAttempts: clampNum(d.blockedAttempts, 0),
+    lastSeenAt: clampStr(d.lastSeenAt, 64) || '',
+    recordedAt: clampStr(d.createdAt, 64) || '',
+  });
+  return { docId, data };
+}
+
 // ==================== MUTABLE FIELD WHITELISTS (Matches firestore.rules affectedKeys) ====================
 
 const UPDATE_ALLOWED_KEYS = {
@@ -655,15 +687,16 @@ const UPDATE_ALLOWED_KEYS = {
     'password', 'role', 'status', 'avatar', 'accountType', 'country',
     'city', 'state', 'address', 'zipCode', 'phone', 'website',
     'trafficSource', 'verticals', 'telegram', 'whatsapp', 'bio',
-    'referralCode', 'referredByManagerId', 'assignedManagerId', 'balance',
+    'referralCode', 'referredByManagerId', 'assignedManagerId', 'deviceId',
+    'hardwareHash', 'deviceLabel', 'registrationIp', 'balance',
     'isOnline', 'statusReason', 'isSoftDeleted', 'approvedOffers',
-    'pendingOffers', 'approvedSmartlinks', 'pendingSmartlinks', 'joinedAt',
+    'pendingOffers', 'approvedSmartlinks', 'pendingSmartlinks', 'permissions', 'joinedAt',
   ],
   managers: [
     'firebaseUid', 'accountNumber', 'name', 'email', 'password',
     'photo', 'telegram', 'whatsapp', 'phone', 'country', 'city',
     'state', 'address', 'zipCode', 'bio', 'referralCode', 'referralUrl',
-    'assignedPublisherCount', 'status', 'totalTeamRevenue',
+    'assignedPublisherCount', 'status', 'totalTeamRevenue', 'permissions',
   ],
   offers: [
     'offerCode', 'name', 'advertiser', 'category', 'description',
@@ -680,7 +713,7 @@ const UPDATE_ALLOWED_KEYS = {
     'fallbackUrl', 'epc', 'cr', 'activeOfferCount', 'status',
     'description', 'termsAndConditions', 'trackingUrlTemplate', 'image',
     'totalClicks', 'totalConversions', 'totalRevenue', 'externalBaseUrl',
-    'requiresApplication', 'recordedAt',
+    'approvalMode', 'requiresApplication', 'recordedAt',
   ],
   clicks: ['offerName', 'publisherName', 'managerId', 'converted'],
   conversions: [
@@ -694,7 +727,7 @@ const UPDATE_ALLOWED_KEYS = {
     'adminNote', 'disbursedBy',
   ],
   savedMethods: [
-    'userName', 'userRole', 'method', 'accountTitle', 'accountDetails',
+    'userName', 'userRole', 'managerId', 'method', 'accountTitle', 'accountDetails',
     'mobileAccountType', 'mobileNumber', 'bankDetails', 'cryptoAddress',
     'wireDetails', 'status', 'isDefault', 'adminNote', 'rejectionReason',
     'reviewedAt', 'reviewedBy',
@@ -706,6 +739,11 @@ const UPDATE_ALLOWED_KEYS = {
     'participants', 'participantMeta', 'lastMessage', 'lastMessageTimestamp', 'unreadCount',
   ],
   messages: ['isRead'],
+  devices: [
+    'hardwareHash', 'deviceLabel', 'lastIp', 'userIds', 'userEmails',
+    'accountCount', 'locked', 'lockedAt', 'lockedBy', 'lockReason',
+    'blockedAttempts', 'lastSeenAt', 'recordedAt',
+  ],
 };
 
 async function ensureKnownCollectionIds(colName: string, limitCount = 200): Promise<Set<string>> {
@@ -877,6 +915,7 @@ export async function pushAllStateToFirestore(
     remoteLedger,
     remoteAuditLogs,
     remoteConvos,
+    remoteDevices,
   ] = await Promise.all([
     ensureKnownCollectionIds('users', 200),
     ensureKnownCollectionIds('managers', 200),
@@ -890,6 +929,7 @@ export async function pushAllStateToFirestore(
     ensureKnownCollectionIds('ledger', 120),
     ensureKnownCollectionIds('auditLogs', 120),
     ensureKnownCollectionIds('conversations', 60),
+    ensureKnownCollectionIds('devices', 200),
   ]);
 
   const settings = getPlatformSettings();
@@ -905,6 +945,7 @@ export async function pushAllStateToFirestore(
   const ledger = getFinancialLedger().slice(0, 100);
   const auditLogs = getAllAuditLogs().slice(0, 100);
   const conversations = getConversations().slice(0, 50);
+  const devices = getAllDevices().slice(0, 200);
 
   const ops: PendingOp[] = [];
 
@@ -1023,6 +1064,14 @@ export async function pushAllStateToFirestore(
     false,
     ops
   );
+  queueCollectionOps(
+    'devices',
+    devices.map(buildDevicePayload),
+    remoteDevices,
+    UPDATE_ALLOWED_KEYS.devices,
+    true,
+    ops
+  );
 
   // Conversations must commit BEFORE their subcollection messages
   const convoPayloads = conversations.map(buildConversationPayload);
@@ -1078,6 +1127,7 @@ export async function pushAllStateToFirestore(
       ledger: ledger.length,
       auditLogs: auditLogs.length,
       conversations: conversations.length,
+      devices: devices.length,
     },
     timestamp: new Date().toISOString(),
   };
@@ -1137,6 +1187,7 @@ export async function pullAllStateFromFirestore(
     remoteLedgerRaw,
     remoteAuditLogsRaw,
     remoteConvosRaw,
+    remoteDevicesRaw,
   ] = await Promise.all([
     fetchBoundedCollection('users', 200),
     fetchBoundedCollection('managers', 200),
@@ -1150,6 +1201,7 @@ export async function pullAllStateFromFirestore(
     fetchBoundedCollection('ledger', 120),
     fetchBoundedCollection('auditLogs', 120),
     fetchBoundedCollection('conversations', 60),
+    fetchBoundedCollection('devices', 200),
   ]);
 
   let pulledDocs =
@@ -1165,7 +1217,8 @@ export async function pullAllStateFromFirestore(
     remoteConversionsRaw.length +
     remoteLedgerRaw.length +
     remoteAuditLogsRaw.length +
-    remoteConvosRaw.length;
+    remoteConvosRaw.length +
+    remoteDevicesRaw.length;
 
   // If Firestore is completely empty, do not overwrite local storage
   if (pulledDocs === 0) {
@@ -1186,6 +1239,7 @@ export async function pullAllStateFromFirestore(
         ledger: 0,
         auditLogs: 0,
         conversations: 0,
+        devices: 0,
       },
       timestamp: new Date().toISOString(),
     };
@@ -1202,14 +1256,31 @@ export async function pullAllStateFromFirestore(
     ? Date.parse(localSettings.updatedAt)
     : 0;
   const localUsersCount = getAllUsers().length;
+  const localManagersCount = getAllManagers().length;
+  const localOffersCount = getAllOffers().length;
+  const localSmartlinksCount = getAllSmartlinks().length;
+  const localPaymentsCount = getPaymentRequests().length;
+  const localSavedMethodsCount = getSavedPaymentMethods().length;
+  const localInvoicesCount = getAllInvoices().length;
+  const localDevicesCount = getAllDevices().length;
   const localLooksFreshWiped =
-    localUsersCount <= 1 && getAllOffers().length === 0 && getAllSmartlinks().length === 0 && getAllManagers().length === 0;
+    localUsersCount <= 1 &&
+    localOffersCount === 0 &&
+    localSmartlinksCount === 0 &&
+    localManagersCount === 0;
 
   const shouldRestore =
     Boolean(options.forceOverwrite) ||
     localLooksFreshWiped ||
     remoteSettingsUpdatedAt > localSettingsUpdatedAt ||
-    remoteUsersRaw.length > localUsersCount;
+    remoteUsersRaw.length > localUsersCount ||
+    remoteManagersRaw.length > localManagersCount ||
+    remoteOffersRaw.length > localOffersCount ||
+    remoteSmartlinksRaw.length > localSmartlinksCount ||
+    remotePaymentsRaw.length > localPaymentsCount ||
+    remoteSavedMethodsRaw.length > localSavedMethodsCount ||
+    remoteInvoicesRaw.length > localInvoicesCount ||
+    remoteDevicesRaw.length > localDevicesCount;
 
   if (shouldRestore) {
     // 1. Platform Settings & Deletion registries
@@ -1309,6 +1380,10 @@ export async function pullAllStateFromFirestore(
           referralCode: r.referralCode,
           referredByManagerId: r.referredByManagerId,
           assignedManagerId: r.assignedManagerId,
+          deviceId: r.deviceId,
+          hardwareHash: r.hardwareHash,
+          deviceLabel: r.deviceLabel,
+          registrationIp: r.registrationIp,
           balance: {
             total: clampNum(r.balance?.total, 0),
             paid: clampNum(r.balance?.paid, 0),
@@ -1322,6 +1397,7 @@ export async function pullAllStateFromFirestore(
           pendingOffers: Array.isArray(r.pendingOffers) ? r.pendingOffers : [],
           approvedSmartlinks: Array.isArray(r.approvedSmartlinks) ? r.approvedSmartlinks : [],
           pendingSmartlinks: Array.isArray(r.pendingSmartlinks) ? r.pendingSmartlinks : [],
+          permissions: r.permissions && typeof r.permissions === 'object' ? r.permissions : undefined,
           createdAt: createdIso,
           updatedAt: updatedIso,
         };
@@ -1354,6 +1430,7 @@ export async function pullAllStateFromFirestore(
         assignedPublisherCount: clampNum(r.assignedPublisherCount, 0),
         status: r.status || 'active',
         totalTeamRevenue: clampNum(r.totalTeamRevenue, 0),
+        permissions: r.permissions && typeof r.permissions === 'object' ? r.permissions : undefined,
         updatedAt: timestampToIso(r.updatedAt),
       }));
       saveToStorage(STORAGE_KEYS.MANAGERS, mappedMgrs);
@@ -1427,7 +1504,11 @@ export async function pullAllStateFromFirestore(
         totalConversions: clampNum(r.totalConversions, 0),
         totalRevenue: clampNum(r.totalRevenue, 0),
         externalBaseUrl: r.externalBaseUrl,
-        requiresApplication: Boolean(r.requiresApplication),
+        approvalMode: r.approvalMode,
+        requiresApplication:
+          typeof r.requiresApplication === 'boolean'
+            ? r.requiresApplication
+            : r.approvalMode !== 'instant',
         createdAt: r.recordedAt || timestampToIso(r.createdAt) || new Date().toISOString(),
         updatedAt: timestampToIso(r.updatedAt),
       }));
@@ -1480,6 +1561,7 @@ export async function pullAllStateFromFirestore(
         wireDetails: r.wireDetails,
         isDefault: Boolean(r.isDefault),
         status: r.status || 'pending',
+        managerId: r.managerId,
         adminNote: r.adminNote,
         rejectionReason: r.rejectionReason,
         createdAt: r.recordedAt || timestampToIso(r.createdAt) || new Date().toISOString(),
@@ -1594,6 +1676,42 @@ export async function pullAllStateFromFirestore(
       anyLocalChanged = true;
     }
 
+    if (remoteDevicesRaw.length > 0 || options.forceOverwrite) {
+      const mappedDevices: TrackedDevice[] = remoteDevicesRaw.map((r) => {
+        const isLocked = Boolean(r.locked);
+        const createdIso =
+          (typeof r.recordedAt === 'string' && r.recordedAt) ||
+          timestampToIso(r.createdAt) ||
+          new Date().toISOString();
+        const updatedIso = timestampToIso(r.updatedAt) || createdIso;
+        const userIds = Array.isArray(r.userIds) ? r.userIds : [];
+        const userEmails = Array.isArray(r.userEmails) ? r.userEmails : [];
+        return {
+          id: String(r.id),
+          hardwareHash: String(r.hardwareHash || r.id),
+          deviceLabel: String(r.deviceLabel || 'Web Device'),
+          lastIp: r.lastIp || undefined,
+          userIds,
+          userEmails,
+          accountCount: Math.max(
+            userIds.length,
+            userEmails.length,
+            clampNum(r.accountCount, 0)
+          ),
+          locked: isLocked,
+          lockedAt: isLocked && r.lockedAt ? String(r.lockedAt) : undefined,
+          lockedBy: isLocked && r.lockedBy ? String(r.lockedBy) : undefined,
+          lockReason: isLocked && r.lockReason ? String(r.lockReason) : undefined,
+          blockedAttempts: clampNum(r.blockedAttempts, 0),
+          lastSeenAt: r.lastSeenAt || updatedIso,
+          createdAt: createdIso,
+          updatedAt: updatedIso,
+        };
+      });
+      saveToStorage(STORAGE_KEYS.DEVICES, mappedDevices);
+      anyLocalChanged = true;
+    }
+
     // 8. Conversations & Messages
     if (remoteConvosRaw.length > 0) {
       const mappedConvos: Conversation[] = remoteConvosRaw.map((r) => ({
@@ -1640,8 +1758,8 @@ export async function pullAllStateFromFirestore(
     if (anyLocalChanged) {
       notifyListeners();
       // Hydrate Express backend immediately so Render server serves restored records
-      if (getAuthenticatedUser()?.role === 'super_admin') {
-        await syncConfigToServer();
+      if (getAuthenticatedUser()?.role === 'super_admin' || isBootstrappedAdminFirebaseUser(firebaseUser)) {
+        await syncConfigToServer(true);
       }
     }
   }
@@ -1663,6 +1781,7 @@ export async function pullAllStateFromFirestore(
       ledger: remoteLedgerRaw.length,
       auditLogs: remoteAuditLogsRaw.length,
       conversations: remoteConvosRaw.length,
+      devices: remoteDevicesRaw.length,
     },
     timestamp: new Date().toISOString(),
   };

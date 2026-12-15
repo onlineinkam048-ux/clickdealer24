@@ -68,7 +68,29 @@ interface ServerUser {
   pendingOffers?: any[];
   approvedSmartlinks?: string[];
   pendingSmartlinks?: any[];
+  deviceId?: string;
+  hardwareHash?: string;
+  deviceLabel?: string;
+  registrationIp?: string;
   [key: string]: any;
+}
+
+interface ServerTrackedDevice {
+  id: string;
+  hardwareHash: string;
+  deviceLabel: string;
+  lastIp?: string;
+  userIds: string[];
+  userEmails: string[];
+  accountCount: number;
+  locked: boolean;
+  lockedAt?: string;
+  lockedBy?: string;
+  lockReason?: string;
+  blockedAttempts?: number;
+  lastSeenAt: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 interface ServerManagerProfile {
@@ -155,13 +177,24 @@ interface TrackingDB {
   platformSettings?: Record<string, any>;
   conversations?: Record<string, any>[];
   messages?: Record<string, any>[];
+  savedPaymentMethods?: Record<string, any>[];
+  deletedSavedMethodIds?: string[];
+  payments?: Record<string, any>[];
+  ledger?: Record<string, any>[];
+  invoices?: Record<string, any>[];
+  devices?: ServerTrackedDevice[];
   clicks: ServerClick[];
   conversions: ServerConversion[];
   lastDailyResetAsiaDhaka?: string;
   autoDailyMidnightReset?: boolean;
+  hasBootstrappedData?: boolean;
 }
 
-const DATA_DIR = path.join(__dirname, '.data');
+const DATA_DIR = process.env.DATA_DIR
+  ? path.resolve(process.env.DATA_DIR)
+  : fs.existsSync('/var/data')
+  ? '/var/data'
+  : path.join(__dirname, '.data');
 const DB_FILE = path.join(DATA_DIR, 'tracking-db.json');
 
 function getAsiaDhakaDateString(): string {
@@ -188,10 +221,17 @@ let memoryDb: TrackingDB = {
   platformSettings: undefined,
   conversations: [],
   messages: [],
+  savedPaymentMethods: [],
+  deletedSavedMethodIds: [],
+  payments: [],
+  ledger: [],
+  invoices: [],
+  devices: [],
   clicks: [],
   conversions: [],
   lastDailyResetAsiaDhaka: getAsiaDhakaDateString(),
   autoDailyMidnightReset: true,
+  hasBootstrappedData: false,
 };
 
 function checkServerDailyReset(db: TrackingDB): boolean {
@@ -357,17 +397,36 @@ function loadDb(): TrackingDB {
           loadedOffers.length > 0 ||
           loadedDeletedOffers.length > 0 ||
           loadedDeletedSmartlinks.length > 0;
+        const loadedUsers = dedupeServerUsers(
+          Array.isArray(parsed.users) ? parsed.users : [],
+          new Set(loadedDeletedUsers)
+        );
+        const loadedManagers = dedupeServerManagers(
+          Array.isArray(parsed.managers) ? parsed.managers : [],
+          new Set(loadedDeletedManagers)
+        );
+        const loadedSavedMethods = Array.isArray(parsed.savedPaymentMethods) ? parsed.savedPaymentMethods : [];
+        const loadedPayments = Array.isArray(parsed.payments) ? parsed.payments : [];
+        const loadedInvoices = Array.isArray(parsed.invoices) ? parsed.invoices : [];
+        const loadedDevices = Array.isArray(parsed.devices) ? parsed.devices : [];
+        const loadedConvos = Array.isArray(parsed.conversations) ? parsed.conversations : [];
+        const hasRealStoredData =
+          Boolean(parsed.hasBootstrappedData) ||
+          loadedUsers.length > 1 ||
+          loadedManagers.length > 0 ||
+          loadedSmartlinks.length > 0 ||
+          loadedOffers.length > 0 ||
+          loadedSavedMethods.length > 0 ||
+          loadedPayments.length > 0 ||
+          loadedInvoices.length > 0 ||
+          loadedDevices.length > 0 ||
+          loadedConvos.length > 0 ||
+          Boolean(parsed.platformSettings);
         memoryDb = {
           smartlinks: loadedSmartlinks,
           offers: loadedOffers,
-          users: dedupeServerUsers(
-            Array.isArray(parsed.users) ? parsed.users : [],
-            new Set(loadedDeletedUsers)
-          ),
-          managers: dedupeServerManagers(
-            Array.isArray(parsed.managers) ? parsed.managers : [],
-            new Set(loadedDeletedManagers)
-          ),
+          users: loadedUsers,
+          managers: loadedManagers,
           deletedUsers: loadedDeletedUsers,
           deletedManagers: loadedDeletedManagers,
           deletedOffers: loadedDeletedOffers,
@@ -379,12 +438,19 @@ function loadDb(): TrackingDB {
             parsed.platformSettings && typeof parsed.platformSettings === 'object'
               ? parsed.platformSettings
               : undefined,
-          conversations: Array.isArray(parsed.conversations) ? parsed.conversations : [],
+          conversations: loadedConvos,
           messages: Array.isArray(parsed.messages) ? parsed.messages : [],
+          savedPaymentMethods: loadedSavedMethods,
+          deletedSavedMethodIds: Array.isArray(parsed.deletedSavedMethodIds) ? parsed.deletedSavedMethodIds : [],
+          payments: loadedPayments,
+          ledger: Array.isArray(parsed.ledger) ? parsed.ledger : [],
+          invoices: loadedInvoices,
+          devices: loadedDevices,
           clicks: Array.isArray(parsed.clicks) ? parsed.clicks : [],
           conversions: Array.isArray(parsed.conversions) ? parsed.conversions : [],
           lastDailyResetAsiaDhaka: parsed.lastDailyResetAsiaDhaka || getAsiaDhakaDateString(),
           autoDailyMidnightReset: parsed.autoDailyMidnightReset !== false,
+          hasBootstrappedData: hasRealStoredData,
         };
       }
     } catch (err) {
@@ -430,6 +496,97 @@ function getClientIp(req: express.Request): string {
     return forwarded.split(',')[0].trim();
   }
   return req.socket?.remoteAddress || '0.0.0.0';
+}
+
+function sanitizeSafeDeviceId(raw: unknown): string {
+  const cleaned = String(raw || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_\-]/g, '_')
+    .slice(0, 120);
+  return cleaned;
+}
+
+function findLockedDevice(
+  db: TrackingDB,
+  deviceId?: string,
+  hardwareHash?: string
+): ServerTrackedDevice | undefined {
+  const cleanId = sanitizeSafeDeviceId(deviceId);
+  const cleanHash = sanitizeSafeDeviceId(hardwareHash);
+  if (!cleanId && !cleanHash) return undefined;
+  return (db.devices || []).find(
+    (d) =>
+      Boolean(d.locked) &&
+      ((cleanId && d.id === cleanId) || (cleanHash && d.hardwareHash === cleanHash))
+  );
+}
+
+function upsertTrackedDevice(
+  db: TrackingDB,
+  opts: {
+    deviceId?: string;
+    hardwareHash?: string;
+    deviceLabel?: string;
+    ip?: string;
+    userId?: string;
+    email?: string;
+  }
+): ServerTrackedDevice | undefined {
+  const cleanId = sanitizeSafeDeviceId(opts.deviceId);
+  const cleanHash = sanitizeSafeDeviceId(opts.hardwareHash);
+  const resolvedId = cleanId || (cleanHash ? `dev_${cleanHash.replace(/^hw_/, '')}` : '');
+  if (!resolvedId) return undefined;
+
+  if (!Array.isArray(db.devices)) db.devices = [];
+  const now = new Date().toISOString();
+  const idx = db.devices.findIndex(
+    (d) => d.id === resolvedId || (cleanHash && d.hardwareHash === cleanHash)
+  );
+
+  const cleanEmail = opts.email ? String(opts.email).trim().toLowerCase() : '';
+  const cleanUserId = opts.userId ? String(opts.userId).trim() : '';
+
+  if (idx !== -1) {
+    const prev = db.devices[idx];
+    const userIds = Array.from(
+      new Set([...(prev.userIds || []), ...(cleanUserId ? [cleanUserId] : [])])
+    );
+    const userEmails = Array.from(
+      new Set([...(prev.userEmails || []), ...(cleanEmail ? [cleanEmail] : [])])
+    );
+    const updated: ServerTrackedDevice = {
+      ...prev,
+      hardwareHash: prev.hardwareHash || cleanHash || resolvedId,
+      deviceLabel: opts.deviceLabel || prev.deviceLabel || 'Web Device',
+      lastIp: opts.ip || prev.lastIp,
+      userIds,
+      userEmails,
+      accountCount: Math.max(userIds.length, userEmails.length, prev.accountCount || 0),
+      lastSeenAt: now,
+      updatedAt: now,
+    };
+    db.devices[idx] = updated;
+    return updated;
+  }
+
+  const userIds = cleanUserId ? [cleanUserId] : [];
+  const userEmails = cleanEmail ? [cleanEmail] : [];
+  const created: ServerTrackedDevice = {
+    id: resolvedId,
+    hardwareHash: cleanHash || resolvedId,
+    deviceLabel: opts.deviceLabel || 'Web Device',
+    lastIp: opts.ip,
+    userIds,
+    userEmails,
+    accountCount: Math.max(userIds.length, userEmails.length),
+    locked: false,
+    blockedAttempts: 0,
+    lastSeenAt: now,
+    createdAt: now,
+    updatedAt: now,
+  };
+  db.devices.unshift(created);
+  return created;
 }
 
 function getClientCountry(req: express.Request): string {
@@ -616,6 +773,17 @@ async function startServer() {
       deletedManagers,
       deletedOffers,
       deletedSmartlinks,
+      deletedConversations,
+      deletedSavedMethodIds,
+      savedPaymentMethods,
+      payments,
+      ledger,
+      invoices,
+      devices,
+      clicks,
+      conversions,
+      conversations,
+      messages,
       registrationMode,
       platformSettings,
       isAdminSync,
@@ -624,6 +792,7 @@ async function startServer() {
     // Only allow full config push when triggered by an authenticated Admin session,
     // so new visitors opening the signup/landing page NEVER overwrite server state!
     if (isAdminSync === true) {
+      db.hasBootstrappedData = true;
       if (Array.isArray(deletedUsers)) {
         const dSet = new Set([
           ...(db.deletedUsers || []).map((x) => String(x).toLowerCase()),
@@ -646,29 +815,191 @@ async function startServer() {
         const dsSet = new Set([...(db.deletedSmartlinks || []), ...deletedSmartlinks]);
         db.deletedSmartlinks = Array.from(dsSet);
       }
+      if (Array.isArray(deletedConversations)) {
+        const dcSet = new Set([...(db.deletedConversations || []), ...deletedConversations]);
+        db.deletedConversations = Array.from(dcSet);
+      }
+      if (Array.isArray(deletedSavedMethodIds)) {
+        const dsmSet = new Set([...(db.deletedSavedMethodIds || []), ...deletedSavedMethodIds]);
+        db.deletedSavedMethodIds = Array.from(dsmSet);
+      }
 
       const deletedUserSet = new Set((db.deletedUsers || []).map((x) => String(x).toLowerCase()));
       const deletedMgrSet = new Set((db.deletedManagers || []).map((x) => String(x).toLowerCase()));
       const deletedOfferSet = new Set(db.deletedOffers || []);
       const deletedSmartlinkSet = new Set(db.deletedSmartlinks || []);
+      const deletedSavedSet = new Set(db.deletedSavedMethodIds || []);
+      const deletedConvSet = new Set(db.deletedConversations || []);
 
       if (Array.isArray(smartlinks)) {
         db.smartlinks = mergeServerCatalog(db.smartlinks || [], smartlinks, deletedSmartlinkSet);
-        if (db.smartlinks.length > 0 || (db.deletedSmartlinks || []).length > 0) {
-          db.hasAdminSyncedCatalog = true;
-        }
+        db.hasAdminSyncedCatalog = true;
       }
       if (Array.isArray(offers)) {
         db.offers = mergeServerCatalog(db.offers || [], offers, deletedOfferSet);
-        if (db.offers.length > 0 || (db.deletedOffers || []).length > 0) {
-          db.hasAdminSyncedCatalog = true;
-        }
+        db.hasAdminSyncedCatalog = true;
       }
       if (Array.isArray(users)) {
         db.users = mergeServerUsers(db.users, users, deletedUserSet);
       }
       if (Array.isArray(managers)) {
         db.managers = mergeServerManagers(db.managers, managers, deletedMgrSet);
+      }
+      if (Array.isArray(savedPaymentMethods)) {
+        const smMap = new Map<string, Record<string, any>>();
+        (db.savedPaymentMethods || []).forEach((m) => {
+          if (m?.id && !deletedSavedSet.has(m.id)) smMap.set(m.id, m);
+        });
+        savedPaymentMethods.forEach((m: any) => {
+          if (!m?.id || deletedSavedSet.has(m.id)) return;
+          const existing = smMap.get(m.id);
+          if (!existing) {
+            smMap.set(m.id, m);
+          } else {
+            const exTs = Date.parse(existing.updatedAt || existing.reviewedAt || existing.createdAt || '0') || 0;
+            const inTs = Date.parse(m.updatedAt || m.reviewedAt || m.createdAt || '0') || 0;
+            if (inTs >= exTs) smMap.set(m.id, { ...existing, ...m });
+          }
+        });
+        db.savedPaymentMethods = Array.from(smMap.values());
+      }
+      if (Array.isArray(payments)) {
+        const pMap = new Map<string, Record<string, any>>();
+        (db.payments || []).forEach((p) => {
+          if (p?.id) pMap.set(p.id, p);
+        });
+        payments.forEach((p: any) => {
+          if (!p?.id) return;
+          const existing = pMap.get(p.id);
+          if (!existing) {
+            pMap.set(p.id, p);
+          } else {
+            const exTs = Date.parse(existing.updatedAt || existing.processedAt || existing.requestedAt || '0') || 0;
+            const inTs = Date.parse(p.updatedAt || p.processedAt || p.requestedAt || '0') || 0;
+            if (inTs >= exTs) pMap.set(p.id, { ...existing, ...p });
+          }
+        });
+        db.payments = Array.from(pMap.values());
+      }
+      if (Array.isArray(ledger)) {
+        const lMap = new Map<string, Record<string, any>>();
+        (db.ledger || []).forEach((l) => {
+          if (l?.id) lMap.set(l.id, l);
+        });
+        ledger.forEach((l: any) => {
+          if (l?.id && !lMap.has(l.id)) lMap.set(l.id, l);
+        });
+        db.ledger = Array.from(lMap.values())
+          .sort((a, b) => Date.parse(b.timestamp || '0') - Date.parse(a.timestamp || '0'))
+          .slice(0, 1000);
+      }
+      if (Array.isArray(invoices)) {
+        const invMap = new Map<string, Record<string, any>>();
+        (db.invoices || []).forEach((inv) => {
+          if (inv?.id) invMap.set(inv.id, inv);
+        });
+        invoices.forEach((inv: any) => {
+          if (!inv?.id) return;
+          const existing = invMap.get(inv.id);
+          if (!existing) {
+            invMap.set(inv.id, inv);
+          } else {
+            const exTs = Date.parse(existing.approvedAt || existing.createdAt || '0') || 0;
+            const inTs = Date.parse(inv.approvedAt || inv.createdAt || '0') || 0;
+            if (inTs >= exTs) invMap.set(inv.id, { ...existing, ...inv });
+          }
+        });
+        db.invoices = Array.from(invMap.values());
+      }
+      if (Array.isArray(devices)) {
+        const devMap = new Map<string, ServerTrackedDevice>();
+        (db.devices || []).forEach((d) => {
+          if (d?.id) devMap.set(d.id, d);
+        });
+        devices.forEach((d: any) => {
+          if (!d?.id) return;
+          const existing = devMap.get(d.id);
+          if (!existing) {
+            devMap.set(d.id, d);
+          } else {
+            const exTs = Date.parse(existing.updatedAt || existing.lastSeenAt || existing.createdAt || '0') || 0;
+            const inTs = Date.parse(d.updatedAt || d.lastSeenAt || d.createdAt || '0') || 0;
+            const mergedUserIds = Array.from(new Set([...(existing.userIds || []), ...(d.userIds || [])]));
+            const mergedUserEmails = Array.from(new Set([...(existing.userEmails || []), ...(d.userEmails || [])]));
+            const winner = inTs >= exTs ? { ...existing, ...d } : { ...d, ...existing };
+            devMap.set(d.id, {
+              ...winner,
+              userIds: mergedUserIds,
+              userEmails: mergedUserEmails,
+              accountCount: Math.max(mergedUserIds.length, mergedUserEmails.length, Number(winner.accountCount || 0)),
+            });
+          }
+        });
+        db.devices = Array.from(devMap.values());
+      }
+      if (Array.isArray(clicks)) {
+        const cMap = new Map<string, ServerClick>();
+        (db.clicks || []).forEach((c) => {
+          if (c?.clickId) cMap.set(c.clickId, c);
+        });
+        clicks.forEach((c: any) => {
+          if (c?.clickId && !cMap.has(c.clickId)) cMap.set(c.clickId, c);
+        });
+        db.clicks = Array.from(cMap.values())
+          .sort((a, b) => Date.parse(b.timestamp || '0') - Date.parse(a.timestamp || '0'))
+          .slice(0, 1000);
+      }
+      if (Array.isArray(conversions)) {
+        const cvMap = new Map<string, ServerConversion>();
+        (db.conversions || []).forEach((c) => {
+          if (c?.id) cvMap.set(c.id, c);
+        });
+        conversions.forEach((c: any) => {
+          if (!c?.id) return;
+          const existing = cvMap.get(c.id);
+          if (!existing) {
+            cvMap.set(c.id, c);
+          } else {
+            const exTs = Date.parse(existing.approvedAt || existing.timestamp || '0') || 0;
+            const inTs = Date.parse(c.approvedAt || c.timestamp || '0') || 0;
+            if (inTs >= exTs) cvMap.set(c.id, { ...existing, ...c });
+          }
+        });
+        db.conversions = Array.from(cvMap.values())
+          .sort((a, b) => Date.parse(b.timestamp || '0') - Date.parse(a.timestamp || '0'))
+          .slice(0, 1000);
+      }
+      if (Array.isArray(conversations)) {
+        const convMap = new Map<string, Record<string, any>>();
+        (db.conversations || []).forEach((c) => {
+          if (c?.id && !deletedConvSet.has(c.id)) convMap.set(c.id, c);
+        });
+        conversations.forEach((c: any) => {
+          if (!c?.id || deletedConvSet.has(c.id)) return;
+          const existing = convMap.get(c.id);
+          if (!existing) {
+            convMap.set(c.id, c);
+          } else {
+            const exTs = Date.parse(existing.lastMessageTimestamp || '0') || 0;
+            const inTs = Date.parse(c.lastMessageTimestamp || '0') || 0;
+            if (inTs >= exTs) convMap.set(c.id, { ...existing, ...c });
+          }
+        });
+        db.conversations = Array.from(convMap.values());
+      }
+      if (Array.isArray(messages)) {
+        const msgMap = new Map<string, Record<string, any>>();
+        (db.messages || []).forEach((m) => {
+          if (m?.id && !deletedConvSet.has(m.conversationId)) msgMap.set(m.id, m);
+        });
+        messages.forEach((m: any) => {
+          if (m?.id && !deletedConvSet.has(m.conversationId) && !msgMap.has(m.id)) {
+            msgMap.set(m.id, m);
+          }
+        });
+        db.messages = Array.from(msgMap.values())
+          .sort((a, b) => Date.parse(a.timestamp || '0') - Date.parse(b.timestamp || '0'))
+          .slice(-2000);
       }
       if (registrationMode === 'auto_approval' || registrationMode === 'manual_approval') {
         db.registrationMode = registrationMode;
@@ -718,9 +1049,36 @@ async function startServer() {
           'এখন ওয়েবসাইট আপডেট চলছে, একটু অপেক্ষা করুন। আপডেট চলাকালীন কেউ নতুন Register করতে পারবেন না। আমাদের সাথে থাকার জন্য ধন্যবাদ।',
       });
     }
-    const { user, referralCode } = req.body || {};
+    const { user, referralCode, deviceInfo } = req.body || {};
     if (!user || !user.email || !user.name) {
       return res.status(400).json({ success: false, error: 'Missing required user fields.' });
+    }
+
+    const reqDeviceId = sanitizeSafeDeviceId(deviceInfo?.deviceId || user.deviceId);
+    const reqHardwareHash = sanitizeSafeDeviceId(deviceInfo?.hardwareHash || user.hardwareHash);
+    const reqDeviceLabel = String(
+      deviceInfo?.deviceLabel || user.deviceLabel || detectDevice(req.headers['user-agent'] || '')
+    ).slice(0, 120);
+    const clientIp = getClientIp(req);
+
+    const lockedDev = findLockedDevice(db, reqDeviceId, reqHardwareHash);
+    if (lockedDev) {
+      lockedDev.blockedAttempts = (lockedDev.blockedAttempts || 0) + 1;
+      lockedDev.lastIp = clientIp || lockedDev.lastIp;
+      lockedDev.lastSeenAt = new Date().toISOString();
+      lockedDev.updatedAt = new Date().toISOString();
+      saveDb(db);
+      return res.status(403).json({
+        success: false,
+        code: 'DEVICE_LOCKED',
+        lockedDevice: {
+          id: lockedDev.id,
+          lockedAt: lockedDev.lockedAt,
+          lockReason: lockedDev.lockReason,
+        },
+        error:
+          'এই ডিভাইসটি অ্যাডমিন কর্তৃক লক করা হয়েছে। অ্যাডমিন আনলক না করা পর্যন্ত এই ডিভাইস দিয়ে নতুন অ্যাকাউন্ট তৈরি করা যাবে না।',
+      });
     }
 
     const cleanEmail = String(user.email).trim().toLowerCase();
@@ -771,6 +1129,17 @@ async function startServer() {
       }
     }
 
+    if (!isAdminReferral && !assignedManagerId && (user.assignedManagerId || user.referredByManagerId)) {
+      const fallbackMgrId = String(user.assignedManagerId || user.referredByManagerId).trim();
+      const validMgr =
+        db.managers.find((m) => m.userId === fallbackMgrId || m.id === fallbackMgrId) ||
+        db.users.find((u) => u.role === 'manager' && u.id === fallbackMgrId);
+      const resolvedFallbackId =
+        (validMgr && 'userId' in validMgr ? validMgr.userId : validMgr?.id) || fallbackMgrId;
+      assignedManagerId = resolvedFallbackId;
+      referredByManagerId = resolvedFallbackId;
+    }
+
     const maxAccNum = db.users.reduce(
       (max, u) => (typeof u.accountNumber === 'number' && u.accountNumber > max ? u.accountNumber : max),
       100
@@ -781,6 +1150,10 @@ async function startServer() {
       accountNumber: Math.max(Number(user.accountNumber || 0), maxAccNum + 1),
       referredByManagerId,
       assignedManagerId,
+      deviceId: reqDeviceId || (reqHardwareHash ? `dev_${reqHardwareHash.replace(/^hw_/, '')}` : undefined),
+      hardwareHash: reqHardwareHash || undefined,
+      deviceLabel: reqDeviceLabel,
+      registrationIp: clientIp,
       status:
         db.registrationMode === 'auto_approval'
           ? 'active'
@@ -789,6 +1162,15 @@ async function startServer() {
     };
 
     db.users.unshift(newUser);
+
+    const trackedDevice = upsertTrackedDevice(db, {
+      deviceId: newUser.deviceId,
+      hardwareHash: newUser.hardwareHash,
+      deviceLabel: newUser.deviceLabel,
+      ip: clientIp,
+      userId: newUser.id,
+      email: newUser.email,
+    });
 
     if (newUser.assignedManagerId) {
       const mgr = db.managers.find((m) => m.userId === newUser.assignedManagerId);
@@ -802,8 +1184,9 @@ async function startServer() {
       }
     }
 
+    db.hasBootstrappedData = true;
     saveDb(db);
-    return res.json({ success: true, user: newUser });
+    return res.json({ success: true, user: newUser, device: trackedDevice });
   });
 
   // 1a-otp. Send OTP verification code to publisher/manager email before registration
@@ -817,7 +1200,22 @@ async function startServer() {
           'এখন ওয়েবসাইট আপডেট চলছে, একটু অপেক্ষা করুন। আপডেট চলাকালীন নতুন রেজিস্ট্রেশন বন্ধ রয়েছে।',
       });
     }
-    const { email } = req.body || {};
+    const { email, deviceId, hardwareHash } = req.body || {};
+    const lockedDev = findLockedDevice(db, deviceId, hardwareHash);
+    if (lockedDev) {
+      lockedDev.blockedAttempts = (lockedDev.blockedAttempts || 0) + 1;
+      lockedDev.lastIp = getClientIp(req) || lockedDev.lastIp;
+      lockedDev.lastSeenAt = new Date().toISOString();
+      lockedDev.updatedAt = new Date().toISOString();
+      saveDb(db);
+      return res.status(403).json({
+        success: false,
+        code: 'DEVICE_LOCKED',
+        error:
+          'এই ডিভাইসটি অ্যাডমিন কর্তৃক লক করা হয়েছে। অ্যাডমিন আনলক না করা পর্যন্ত এই ডিভাইস দিয়ে নতুন অ্যাকাউন্ট তৈরি করা যাবে না।',
+      });
+    }
+
     const cleanEmail = String(email || '').trim().toLowerCase();
     if (!cleanEmail || !cleanEmail.includes('@') || !cleanEmail.includes('.')) {
       return res.status(400).json({ success: false, error: 'অনুগ্রহ করে একটি সঠিক ও ভ্যালিড জিমেইল প্রদান করুন।' });
@@ -841,7 +1239,7 @@ async function startServer() {
 
   // 1a-verify. Verify OTP code
   app.post('/api/auth/verify-otp', (req, res) => {
-    const { email, code } = req.body || {};
+    const { email, code, deviceId, hardwareHash } = req.body || {};
     const cleanEmail = String(email || '').trim().toLowerCase();
     const cleanCode = String(code || '').trim();
 
@@ -852,6 +1250,20 @@ async function startServer() {
         code: 'MAINTENANCE_MODE',
         error:
           'এখন ওয়েবসাইট আপডেট চলছে, একটু অপেক্ষা করুন। আপডেট চলাকালীন নতুন রেজিস্ট্রেশন বন্ধ রয়েছে।',
+      });
+    }
+    const lockedDev = findLockedDevice(db, deviceId, hardwareHash);
+    if (lockedDev) {
+      lockedDev.blockedAttempts = (lockedDev.blockedAttempts || 0) + 1;
+      lockedDev.lastIp = getClientIp(req) || lockedDev.lastIp;
+      lockedDev.lastSeenAt = new Date().toISOString();
+      lockedDev.updatedAt = new Date().toISOString();
+      saveDb(db);
+      return res.status(403).json({
+        success: false,
+        code: 'DEVICE_LOCKED',
+        error:
+          'এই ডিভাইসটি অ্যাডমিন কর্তৃক লক করা হয়েছে। অ্যাডমিন আনলক না করা পর্যন্ত এই ডিভাইস দিয়ে নতুন অ্যাকাউন্ট তৈরি করা যাবে না।',
       });
     }
     const otpMap = (db as any).otpCodes || {};
@@ -998,6 +1410,7 @@ async function startServer() {
       }
     }
 
+    db.hasBootstrappedData = true;
     saveDb(db);
     return res.json({ success: true, user: savedUser, managerProfile: savedMgr });
   });
@@ -1005,7 +1418,7 @@ async function startServer() {
   // 1b-login. Authoritative server login endpoint so approved users immediately log into their active account from any Chrome browser
   app.post('/api/users/login', (req, res) => {
     const db = loadDb();
-    const { email, password } = req.body || {};
+    const { email, password, deviceInfo } = req.body || {};
     const cleanEmail = String(email || '').trim().toLowerCase();
     if (!cleanEmail) {
       return res.status(400).json({ success: false, error: 'Email is required.' });
@@ -1050,9 +1463,127 @@ async function startServer() {
           error: 'ভুল পাসওয়ার্ড! অনুগ্রহ করে সঠিক পাসওয়ার্ড প্রদান করুন।',
         });
       }
+
+      const reqDeviceId = sanitizeSafeDeviceId(deviceInfo?.deviceId);
+      const reqHardwareHash = sanitizeSafeDeviceId(deviceInfo?.hardwareHash);
+      if (reqDeviceId || reqHardwareHash) {
+        const reqDeviceLabel = String(
+          deviceInfo?.deviceLabel || detectDevice(req.headers['user-agent'] || '')
+        ).slice(0, 120);
+        const clientIp = getClientIp(req);
+        if (!user.deviceId) user.deviceId = reqDeviceId || `dev_${reqHardwareHash.replace(/^hw_/, '')}`;
+        if (!user.hardwareHash && reqHardwareHash) user.hardwareHash = reqHardwareHash;
+        if (!user.deviceLabel) user.deviceLabel = reqDeviceLabel;
+        if (!user.registrationIp) user.registrationIp = clientIp;
+        upsertTrackedDevice(db, {
+          deviceId: reqDeviceId || user.deviceId,
+          hardwareHash: reqHardwareHash || user.hardwareHash,
+          deviceLabel: reqDeviceLabel,
+          ip: clientIp,
+          userId: user.id,
+          email: user.email,
+        });
+        saveDb(db);
+      }
     }
 
     return res.json({ success: true, user });
+  });
+
+  // 1b-devices. Device Lock Status, Admin Lock & Admin Unlock endpoints
+  app.get('/api/devices/status', (req, res) => {
+    const db = loadDb();
+    const deviceId = sanitizeSafeDeviceId(req.query.deviceId);
+    const hardwareHash = sanitizeSafeDeviceId(req.query.hardwareHash);
+    const lockedDev = findLockedDevice(db, deviceId, hardwareHash);
+    if (!lockedDev) {
+      return res.json({ success: true, locked: false });
+    }
+    return res.json({
+      success: true,
+      locked: true,
+      device: {
+        id: lockedDev.id,
+        deviceLabel: lockedDev.deviceLabel,
+        locked: true,
+        lockedAt: lockedDev.lockedAt,
+        lockReason: lockedDev.lockReason,
+      },
+    });
+  });
+
+  app.post('/api/devices/lock', (req, res) => {
+    const db = loadDb();
+    const { deviceId, hardwareHash, deviceLabel, userId, email, lockReason, adminId } = req.body || {};
+    const adminActor = db.users.find(
+      (u) => u.role === 'super_admin' && (u.id === adminId || (!adminId && u.id === 'user_admin'))
+    );
+    if (!adminActor) {
+      return res.status(403).json({
+        success: false,
+        error: 'শুধুমাত্র সুপার অ্যাডমিন ডিভাইস লক করতে পারবেন।',
+      });
+    }
+
+    const targetId = sanitizeSafeDeviceId(deviceId);
+    if (!targetId && !sanitizeSafeDeviceId(hardwareHash)) {
+      return res.status(400).json({ success: false, error: 'Missing deviceId.' });
+    }
+
+    const tracked = upsertTrackedDevice(db, {
+      deviceId: targetId,
+      hardwareHash: sanitizeSafeDeviceId(hardwareHash),
+      deviceLabel,
+      userId,
+      email,
+    });
+    if (!tracked) {
+      return res.status(400).json({ success: false, error: 'Invalid device identifier.' });
+    }
+
+    const now = new Date().toISOString();
+    tracked.locked = true;
+    tracked.lockedAt = now;
+    tracked.lockedBy = adminActor.name || adminActor.id;
+    tracked.lockReason =
+      String(lockReason || '').trim().slice(0, 300) ||
+      'একই ডিভাইস থেকে একাধিক অ্যাকাউন্ট তৈরির কারণে অ্যাডমিন কর্তৃক লক করা হয়েছে।';
+    tracked.updatedAt = now;
+    db.hasBootstrappedData = true;
+    saveDb(db);
+
+    return res.json({ success: true, device: tracked });
+  });
+
+  app.post('/api/devices/unlock', (req, res) => {
+    const db = loadDb();
+    const { deviceId, adminId } = req.body || {};
+    const adminActor = db.users.find(
+      (u) => u.role === 'super_admin' && (u.id === adminId || (!adminId && u.id === 'user_admin'))
+    );
+    if (!adminActor) {
+      return res.status(403).json({
+        success: false,
+        error: 'শুধুমাত্র সুপার অ্যাডমিন ডিভাইস আনলক করতে পারবেন।',
+      });
+    }
+
+    const cleanId = sanitizeSafeDeviceId(deviceId);
+    const dev = (db.devices || []).find((d) => d.id === cleanId);
+    if (!dev) {
+      return res.status(404).json({ success: false, error: 'ডিভাইস রেকর্ড পাওয়া যায়নি।' });
+    }
+
+    const now = new Date().toISOString();
+    dev.locked = false;
+    dev.lockReason = undefined;
+    dev.lockedAt = undefined;
+    dev.lockedBy = undefined;
+    dev.updatedAt = now;
+    db.hasBootstrappedData = true;
+    saveDb(db);
+
+    return res.json({ success: true, device: dev });
   });
 
   // 1c. Delete a user or manager globally so it never resurrects from other browsers
@@ -1100,6 +1631,7 @@ async function startServer() {
       });
     }
 
+    db.hasBootstrappedData = true;
     saveDb(db);
     return res.json({ success: true });
   });
@@ -1217,12 +1749,154 @@ async function startServer() {
     return res.json({ success: true, conversationId });
   });
 
+  // 1f. Saved Payment Methods & Payment Requests Cross-Browser Sync
+  app.post('/api/saved-methods/upsert', (req, res) => {
+    const db = loadDb();
+    const { method } = req.body || {};
+    if (!method || !method.id || !method.userId) {
+      return res.status(400).json({ success: false, error: 'Invalid saved payment method payload.' });
+    }
+    const serverNow = new Date().toISOString();
+    const list = db.savedPaymentMethods || [];
+    db.deletedSavedMethodIds = (db.deletedSavedMethodIds || []).filter((id) => id !== method.id);
+
+    if (method.isDefault) {
+      list.forEach((m) => {
+        if (m.userId === method.userId && m.id !== method.id) {
+          m.isDefault = false;
+          m.updatedAt = serverNow;
+        }
+      });
+    }
+
+    const stampedMethod = { ...method, updatedAt: serverNow };
+    const idx = list.findIndex((m) => m.id === method.id);
+    if (idx !== -1) {
+      list[idx] = { ...list[idx], ...stampedMethod };
+    } else {
+      list.unshift(stampedMethod);
+    }
+    db.savedPaymentMethods = list;
+    db.hasBootstrappedData = true;
+    saveDb(db);
+    return res.json({ success: true, method: idx !== -1 ? list[idx] : stampedMethod });
+  });
+
+  app.post('/api/saved-methods/delete', (req, res) => {
+    const db = loadDb();
+    const { id } = req.body || {};
+    if (!id) {
+      return res.status(400).json({ success: false, error: 'Missing saved payment method id.' });
+    }
+    db.savedPaymentMethods = (db.savedPaymentMethods || []).filter((m) => m.id !== id);
+    const deleted = new Set(db.deletedSavedMethodIds || []);
+    deleted.add(String(id));
+    db.deletedSavedMethodIds = Array.from(deleted);
+    db.hasBootstrappedData = true;
+    saveDb(db);
+    return res.json({ success: true, id });
+  });
+
+  app.post('/api/payments/submit', (req, res) => {
+    const db = loadDb();
+    const { payment, ledgerEntry, updatedUser } = req.body || {};
+    if (!payment || !payment.id) {
+      return res.status(400).json({ success: false, error: 'Invalid payment payload.' });
+    }
+    const serverNow = new Date().toISOString();
+    const payments = db.payments || [];
+    const stampedPayment = { ...payment, updatedAt: serverNow };
+    const pIdx = payments.findIndex((p) => p.id === payment.id);
+    if (pIdx !== -1) {
+      payments[pIdx] = { ...payments[pIdx], ...stampedPayment };
+    } else {
+      payments.unshift(stampedPayment);
+    }
+    db.payments = payments;
+
+    if (ledgerEntry && ledgerEntry.id) {
+      const ledger = db.ledger || [];
+      if (!ledger.some((l) => l.id === ledgerEntry.id)) {
+        ledger.unshift(ledgerEntry);
+      }
+      db.ledger = ledger.slice(0, 1000);
+    }
+
+    if (updatedUser && updatedUser.id) {
+      const uIdx = db.users.findIndex((u) => u.id === updatedUser.id);
+      if (uIdx !== -1) {
+        db.users[uIdx] = {
+          ...db.users[uIdx],
+          ...updatedUser,
+          updatedAt: serverNow,
+        };
+      }
+    }
+
+    db.hasBootstrappedData = true;
+    saveDb(db);
+    return res.json({ success: true, payment: pIdx !== -1 ? payments[pIdx] : stampedPayment });
+  });
+
+  app.post('/api/payments/update', (req, res) => {
+    const db = loadDb();
+    const { payment, ledgerEntry, recipientUser, adminUserObj } = req.body || {};
+    if (!payment || !payment.id) {
+      return res.status(400).json({ success: false, error: 'Invalid payment update payload.' });
+    }
+    const serverNow = new Date().toISOString();
+    const payments = db.payments || [];
+    const stampedPayment = { ...payment, updatedAt: serverNow };
+    const pIdx = payments.findIndex((p) => p.id === payment.id);
+    if (pIdx !== -1) {
+      payments[pIdx] = { ...payments[pIdx], ...stampedPayment };
+    } else {
+      payments.unshift(stampedPayment);
+    }
+    db.payments = payments;
+
+    if (ledgerEntry && ledgerEntry.id) {
+      const ledger = db.ledger || [];
+      if (!ledger.some((l) => l.id === ledgerEntry.id)) {
+        ledger.unshift(ledgerEntry);
+      }
+      db.ledger = ledger.slice(0, 1000);
+    }
+
+    if (recipientUser && recipientUser.id) {
+      const uIdx = db.users.findIndex((u) => u.id === recipientUser.id);
+      if (uIdx !== -1) {
+        db.users[uIdx] = {
+          ...db.users[uIdx],
+          ...recipientUser,
+          updatedAt: serverNow,
+        };
+      }
+    }
+
+    if (adminUserObj && adminUserObj.id && adminUserObj.id !== recipientUser?.id) {
+      const aIdx = db.users.findIndex((u) => u.id === adminUserObj.id);
+      if (aIdx !== -1) {
+        db.users[aIdx] = {
+          ...db.users[aIdx],
+          ...adminUserObj,
+          updatedAt: serverNow,
+        };
+      }
+    }
+
+    db.hasBootstrappedData = true;
+    saveDb(db);
+    return res.json({ success: true, payment: pIdx !== -1 ? payments[pIdx] : stampedPayment });
+  });
+
   // 2. Pull Server-Recorded Clicks, Conversions, Users, Managers, Chat & Catalog back into Browser Store
   app.get('/api/sync/events', (_req, res) => {
     const db = loadDb();
     const deletedUserSet = new Set((db.deletedUsers || []).map((x) => String(x).toLowerCase()));
     const deletedMgrSet = new Set((db.deletedManagers || []).map((x) => String(x).toLowerCase()));
     const deletedConvSet = new Set(db.deletedConversations || []);
+    const deletedSavedSet = new Set(db.deletedSavedMethodIds || []);
 
     const activeUsers = dedupeServerUsers(db.users || [], deletedUserSet);
     const activeManagers = dedupeServerManagers(db.managers || [], deletedMgrSet);
@@ -1244,6 +1918,9 @@ async function startServer() {
     const activeSmartlinks = (db.smartlinks || []).filter((s) => s?.id && !deletedSmartlinkSet.has(s.id));
     const activeConversations = (db.conversations || []).filter((c: any) => c?.id && !deletedConvSet.has(c.id));
     const activeMessages = (db.messages || []).filter((m: any) => m?.conversationId && !deletedConvSet.has(m.conversationId));
+    const activeSavedMethods = (db.savedPaymentMethods || []).filter(
+      (m: any) => m?.id && !deletedSavedSet.has(m.id)
+    );
 
     return res.json({
       success: true,
@@ -1254,9 +1931,16 @@ async function startServer() {
       deletedOffers: db.deletedOffers || [],
       deletedSmartlinks: db.deletedSmartlinks || [],
       deletedConversations: db.deletedConversations || [],
+      deletedSavedMethodIds: db.deletedSavedMethodIds || [],
+      savedPaymentMethods: activeSavedMethods,
+      payments: db.payments || [],
+      ledger: (db.ledger || []).slice(0, 500),
+      invoices: db.invoices || [],
+      devices: db.devices || [],
       offers: db.hasAdminSyncedCatalog ? activeOffers : undefined,
       smartlinks: db.hasAdminSyncedCatalog ? activeSmartlinks : undefined,
       hasAdminSyncedCatalog: Boolean(db.hasAdminSyncedCatalog),
+      serverBootstrapped: Boolean(db.hasBootstrappedData),
       registrationMode: db.registrationMode || 'manual_approval',
       platformSettings: db.platformSettings,
       conversations: activeConversations,
@@ -1321,7 +2005,7 @@ async function startServer() {
       offerName: sl ? `${sl.name} (${sl.smartlinkCode})` : `Smartlink ${codeParam}`,
       publisherId: pubId,
       publisherName: publisher?.name || pubId,
-      managerId: publisher?.assignedManagerId,
+      managerId: publisher?.assignedManagerId || publisher?.referredByManagerId,
       ip: getClientIp(req),
       country: getClientCountry(req),
       device: detectDevice(String(req.headers['user-agent'] || '')),
@@ -1396,7 +2080,7 @@ async function startServer() {
       offerName: offer?.name || `Offer ${offerIdParam}`,
       publisherId: pubId,
       publisherName: publisher?.name || pubId,
-      managerId: publisher?.assignedManagerId,
+      managerId: publisher?.assignedManagerId || publisher?.referredByManagerId,
       ip: getClientIp(req),
       country: getClientCountry(req),
       device: detectDevice(String(req.headers['user-agent'] || '')),
@@ -1556,7 +2240,10 @@ async function startServer() {
       publisherId,
       publisherName:
         matchedClick?.publisherName || matchedPublisher?.name || publisherId,
-      managerId: matchedClick?.managerId || matchedPublisher?.assignedManagerId,
+      managerId:
+        matchedClick?.managerId ||
+        matchedPublisher?.assignedManagerId ||
+        matchedPublisher?.referredByManagerId,
       payout: Number(finalPayout.toFixed(2)),
       currency: 'USD',
       status: normalizedStatus,
@@ -1618,7 +2305,7 @@ async function startServer() {
 
   const PORT = Number(process.env.PORT) || 3000;
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`ClickDealer full-stack server running on http://0.0.0.0:${PORT}`);
+    console.log(`ClickDealer full-stack server running on http://0.0.0.0:${PORT} (DB: ${DB_FILE})`);
     setInterval(() => {
       loadDb();
     }, 30000);

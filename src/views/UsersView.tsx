@@ -21,6 +21,8 @@ import {
   AlertCircle,
   UserCheck,
   Lock,
+  Unlock,
+  Smartphone,
   Eye,
   EyeOff,
   Layers,
@@ -28,10 +30,13 @@ import {
   Copy,
   Clock,
 } from 'lucide-react';
-import { User, UserRole, UserStatus } from '../types';
+import { TrackedDevice, User, UserRole, UserStatus } from '../types';
 import {
   getAllUsers,
   getAllManagers,
+  getAllDevices,
+  lockDeviceByAdmin,
+  unlockDeviceByAdmin,
   updateUserStatus,
   assignPublisherManager,
   adjustPublisherBalance,
@@ -59,6 +64,7 @@ interface UsersViewProps {
 export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWithUser }) => {
   const [users, setUsers] = useState<User[]>(getAllUsers());
   const [managers, setManagers] = useState(getAllManagers());
+  const [devices, setDevices] = useState<TrackedDevice[]>(getAllDevices());
   const [verticalCategories, setVerticalCategories] = useState<string[]>(() => getVerticalCategories());
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('all');
@@ -66,10 +72,10 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  // Status/Balance/Manager quick action modal
+  // Status/Balance/Manager/Device quick action modal
   const [actionTarget, setActionTarget] = useState<{
     user: User;
-    action: 'approve' | 'reject' | 'suspend' | 'pending' | 'reactivate' | 'balance' | 'assign_mgr';
+    action: 'approve' | 'reject' | 'suspend' | 'pending' | 'reactivate' | 'balance' | 'assign_mgr' | 'lock_device' | 'unlock_device';
   } | null>(null);
   const [reasonInput, setReasonInput] = useState('');
   const [balanceAmount, setBalanceAmount] = useState<number>(50);
@@ -163,10 +169,23 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
     const unsubscribe = subscribeToStore(() => {
       setUsers(getAllUsers());
       setManagers(getAllManagers());
+      setDevices(getAllDevices());
       setVerticalCategories(getVerticalCategories());
     });
     return () => unsubscribe();
   }, []);
+
+  const deviceLookupMap = useMemo(() => {
+    const map = new Map<string, TrackedDevice>();
+    devices.forEach((d) => {
+      map.set(d.id, d);
+      if (d.hardwareHash) map.set(`hw:${d.hardwareHash}`, d);
+      (d.userIds || []).forEach((uid) => {
+        if (!map.has(`u:${uid}`)) map.set(`u:${uid}`, d);
+      });
+    });
+    return map;
+  }, [devices]);
 
   const showToast = (type: 'success' | 'error', message: string) => {
     setNotification({ type, message });
@@ -374,10 +393,10 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
     }
   };
 
-  // Handle quick action modals (approve, reject, suspend, pending, etc.)
+  // Handle quick action modals (approve, reject, suspend, pending, device lock/unlock, etc.)
   const handleOpenActionModal = (
     user: User,
-    action: 'approve' | 'reject' | 'suspend' | 'pending' | 'reactivate' | 'balance' | 'assign_mgr'
+    action: 'approve' | 'reject' | 'suspend' | 'pending' | 'reactivate' | 'balance' | 'assign_mgr' | 'lock_device' | 'unlock_device'
   ) => {
     setActionTarget({ user, action });
     if (action === 'approve') setReasonInput('Verified traffic channels and website compliance.');
@@ -387,9 +406,13 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
     else if (action === 'reactivate') setReasonInput('Account re-activated following manual compliance audit.');
     else if (action === 'balance') setReasonInput('Goodwill affiliate bonus / custom incentive.');
     else if (action === 'assign_mgr') setReasonInput('Assigned dedicated affiliate manager.');
+    else if (action === 'lock_device')
+      setReasonInput('একই ডিভাইস থেকে একাধিক অ্যাকাউন্ট তৈরির কারণে ডিভাইস লক করা হয়েছে।');
+    else if (action === 'unlock_device')
+      setReasonInput('Admin verified device and unlocked registration access.');
   };
 
-  const handleConfirmAction = (e: React.FormEvent) => {
+  const handleConfirmAction = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!actionTarget) return;
 
@@ -416,6 +439,55 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
     } else if (action === 'assign_mgr') {
       assignPublisherManager(user.id, selectedManagerId, currentUser);
       showToast('success', `ম্যানেজার সফলভাবে নির্ধারণ করা হয়েছে।`);
+    } else if (action === 'lock_device') {
+      const targetDev =
+        (user.deviceId ? deviceLookupMap.get(user.deviceId) : undefined) ||
+        (user.hardwareHash ? deviceLookupMap.get(`hw:${user.hardwareHash}`) : undefined) ||
+        deviceLookupMap.get(`u:${user.id}`);
+      const deviceIdToLock = targetDev?.id || user.deviceId;
+      if (!deviceIdToLock) {
+        showToast('error', 'এই ইউজারের সাথে সংযুক্ত কোনো ডিভাইস আইডি পাওয়া যায়নি।');
+        setActionTarget(null);
+        return;
+      }
+      const res = await lockDeviceByAdmin(
+        {
+          deviceId: deviceIdToLock,
+          hardwareHash: targetDev?.hardwareHash || user.hardwareHash,
+          deviceLabel: targetDev?.deviceLabel || user.deviceLabel,
+          userId: user.id,
+          email: user.email,
+          reason: reasonInput,
+        },
+        currentUser
+      );
+      if (res.success) {
+        setDevices(getAllDevices());
+        showToast(
+          'success',
+          `${user.name}-এর ডিভাইস (${deviceIdToLock}) লক করা হয়েছে। আনলক না করা পর্যন্ত এই ডিভাইস থেকে আর একাউন্ট করা যাবে না।`
+        );
+      } else {
+        showToast('error', res.error || 'ডিভাইস লক করা সম্ভব হয়নি।');
+      }
+    } else if (action === 'unlock_device') {
+      const targetDev =
+        (user.deviceId ? deviceLookupMap.get(user.deviceId) : undefined) ||
+        (user.hardwareHash ? deviceLookupMap.get(`hw:${user.hardwareHash}`) : undefined) ||
+        deviceLookupMap.get(`u:${user.id}`);
+      const deviceIdToUnlock = targetDev?.id || user.deviceId;
+      if (!deviceIdToUnlock) {
+        showToast('error', 'ডিভাইস আইডি পাওয়া যায়নি।');
+        setActionTarget(null);
+        return;
+      }
+      const res = await unlockDeviceByAdmin(deviceIdToUnlock, currentUser);
+      if (res.success) {
+        setDevices(getAllDevices());
+        showToast('success', `ডিভাইস (${deviceIdToUnlock}) আনলক করা হয়েছে।`);
+      } else {
+        showToast('error', res.error || 'ডিভাইস আনলক করা সম্ভব হয়নি।');
+      }
     }
 
     setUsers(getAllUsers());
@@ -575,6 +647,11 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
                 filteredUsers.map((u) => {
                   const assignedMgr = managers.find((m) => m.userId === u.assignedManagerId);
                   const isCurrentActiveAdmin = u.id === currentUser.id;
+                  const userDevice =
+                    (u.deviceId ? deviceLookupMap.get(u.deviceId) : undefined) ||
+                    (u.hardwareHash ? deviceLookupMap.get(`hw:${u.hardwareHash}`) : undefined) ||
+                    deviceLookupMap.get(`u:${u.id}`);
+                  const resolvedDeviceId = userDevice?.id || u.deviceId;
 
                   return (
                     <tr key={u.id} className="hover:bg-slate-850/50 transition-colors">
@@ -662,6 +739,28 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
                                   </>
                                 ) : (
                                   <span className="text-rose-400 font-medium">সেট নেই</span>
+                                )}
+                              </div>
+                            )}
+                            {isSuperAdmin && u.role !== 'super_admin' && resolvedDeviceId && (
+                              <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px]">
+                                <span
+                                  className="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700/80 text-slate-300 font-mono"
+                                  title={u.deviceLabel || resolvedDeviceId}
+                                >
+                                  <Smartphone className="w-2.5 h-2.5 text-cyan-400 shrink-0" />
+                                  <span>Device: {resolvedDeviceId.slice(0, 12)}</span>
+                                </span>
+                                {userDevice && userDevice.accountCount >= 2 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold">
+                                    Multi: {userDevice.accountCount}
+                                  </span>
+                                )}
+                                {userDevice?.locked && (
+                                  <span className="inline-flex items-center space-x-0.5 px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40 font-bold">
+                                    <Lock className="w-2.5 h-2.5" />
+                                    <span>Device Locked</span>
+                                  </span>
                                 )}
                               </div>
                             )}
@@ -853,6 +952,29 @@ export const UsersView: React.FC<UsersViewProps> = ({ currentUser, onStartChatWi
                                   >
                                     <MessageSquare className="w-3.5 h-3.5" />
                                   </button>
+                                )}
+
+                                {/* Super Admin Quick Device Lock / Unlock */}
+                                {isSuperAdmin && u.role !== 'super_admin' && resolvedDeviceId && (
+                                  userDevice?.locked ? (
+                                    <button
+                                      onClick={() => handleOpenActionModal(u, 'unlock_device')}
+                                      className="px-2 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-300 border border-emerald-500/40 text-[11px] font-semibold flex items-center space-x-1 transition-colors"
+                                      title="ডিভাইস আনলক করুন (Unlock Device)"
+                                    >
+                                      <Unlock className="w-3 h-3" />
+                                      <span>Unlock Device</span>
+                                    </button>
+                                  ) : (
+                                    <button
+                                      onClick={() => handleOpenActionModal(u, 'lock_device')}
+                                      className="px-2 py-1 rounded-lg bg-rose-600/20 hover:bg-rose-600/35 text-rose-300 border border-rose-500/40 text-[11px] font-semibold flex items-center space-x-1 transition-colors"
+                                      title="ডিভাইস লক করুন (Lock Device)"
+                                    >
+                                      <Lock className="w-3 h-3" />
+                                      <span>Lock Device</span>
+                                    </button>
+                                  )
                                 )}
                               </>
                             );

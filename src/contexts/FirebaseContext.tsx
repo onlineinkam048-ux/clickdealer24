@@ -13,7 +13,7 @@ import {
   type User as FirebaseUser,
 } from 'firebase/auth';
 import { auth, googleProvider, testConnection } from '../firebase';
-import { subscribeToStore } from '../lib/storage';
+import { subscribeToStore, syncConfigToServer } from '../lib/storage';
 import {
   isBootstrappedAdminFirebaseUser,
   pullAllStateFromFirestore,
@@ -168,6 +168,18 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       // If Firestore had no prior data yet, seed current state once
       if (pulled && pulled.pulledDocs === 0) {
         await backupNow(false);
+      } else if (pulled && pulled.pulledDocs > 0) {
+        try {
+          const res = await fetch('/api/sync/events');
+          if (res.ok) {
+            const ev = await res.json();
+            if (ev?.success && ev.serverBootstrapped === false) {
+              await syncConfigToServer(true);
+            }
+          }
+        } catch {
+          // ignore transient offline checks
+        }
       }
     })();
   }, [authReady, firebaseUser?.uid, isAdminEmail, restoreNow, backupNow]);

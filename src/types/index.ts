@@ -73,6 +73,28 @@ export interface User {
   approvedSmartlinks?: string[];
   pendingSmartlinks?: PendingSmartlinkRequest[];
   permissions?: ManagerPermissions;
+  deviceId?: string;
+  hardwareHash?: string;
+  deviceLabel?: string;
+  registrationIp?: string;
+}
+
+export interface TrackedDevice {
+  id: string;
+  hardwareHash: string;
+  deviceLabel: string;
+  lastIp?: string;
+  userIds: string[];
+  userEmails: string[];
+  accountCount: number;
+  locked: boolean;
+  lockedAt?: string;
+  lockedBy?: string;
+  lockReason?: string;
+  blockedAttempts?: number;
+  lastSeenAt: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ManagerPermissions {
@@ -196,6 +218,7 @@ export interface Smartlink {
   totalConversions?: number;
   totalRevenue?: number;
   externalBaseUrl?: string;
+  approvalMode?: OfferApprovalMode;
   requiresApplication?: boolean;
 }
 
@@ -283,8 +306,10 @@ export interface SavedPaymentMethod {
   adminNote?: string;
   rejectionReason?: string;
   createdAt: string;
+  updatedAt?: string;
   reviewedAt?: string;
   reviewedBy?: string;
+  managerId?: string;
 }
 
 export interface PaymentRequest {
@@ -309,6 +334,7 @@ export interface PaymentRequest {
   netAmount?: number;
   adminNote?: string;
   disbursedBy?: string;
+  updatedAt?: string;
 }
 
 export interface FinancialLedgerEntry {

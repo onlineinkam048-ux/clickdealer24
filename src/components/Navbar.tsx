@@ -26,10 +26,12 @@ import {
   Globe,
   Sparkles,
   Lock,
+  Menu,
 } from 'lucide-react';
 import { User, UserRole, PlatformSettings } from '../types';
 import { ThemeToggle } from './ThemeToggle';
 import { BalanceDisplay } from './BalanceDisplay';
+import { BrandName3D } from './BrandName3D';
 import {
   getCurrentUser,
   getAllUsers,
@@ -51,6 +53,8 @@ interface NavbarProps {
   onSelectView: (view: string) => void;
   sidebarPosition?: 'side' | 'top';
   onToggleSidebarPosition?: () => void;
+  isMobileSidebarOpen?: boolean;
+  onToggleMobileSidebar?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -59,6 +63,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenSearchModal,
   onOpenAuthModal,
   onSelectView,
+  isMobileSidebarOpen = false,
+  onToggleMobileSidebar,
 }) => {
   const [dhakaTime, setDhakaTime] = useState<string>(getAsiaDhakaTimeString());
   const [dhakaDate, setDhakaDate] = useState<string>(getAsiaDhakaCurrentDateString());
@@ -147,20 +153,32 @@ export const Navbar: React.FC<NavbarProps> = ({
   const roleMeta = getRoleBadge(currentUser.role)!;
 
   return (
-    <header className="sticky top-0 z-40 w-full bg-[#0d1322]/90 backdrop-blur-md border-b border-slate-800/80 px-4 sm:px-6 py-2.5 transition-all">
-      <div className="flex items-center justify-between gap-4">
-        {/* Brand & Logo */}
-        <div className="flex items-center space-x-2">
+    <header className="sticky top-0 z-40 w-full bg-[#0d1322]/90 backdrop-blur-md border-b border-slate-800/80 px-2.5 sm:px-6 py-2 sm:py-2.5 transition-all">
+      <div className="flex items-center justify-between gap-2 sm:gap-4 min-w-0">
+        {/* Mobile Menu Button + Brand & Logo */}
+        <div className="flex items-center space-x-2 min-w-0">
+          {onToggleMobileSidebar && (
+            <button
+              type="button"
+              onClick={onToggleMobileSidebar}
+              className="md:hidden w-10 h-10 rounded-xl bg-slate-900/90 border border-slate-800 text-slate-200 hover:bg-slate-800 hover:text-white flex items-center justify-center shrink-0 transition-colors"
+              aria-label={isMobileSidebarOpen ? 'Close menu' : 'Open menu'}
+              title={isMobileSidebarOpen ? 'Close Menu' : 'Open Menu'}
+            >
+              {isMobileSidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
+          )}
+
           <div
             onClick={() => onSelectView('dashboard')}
-            className="flex items-center space-x-2.5 cursor-pointer group"
+            className="flex items-center space-x-2 sm:space-x-2.5 cursor-pointer group min-w-0"
           >
             <button
               onClick={(e) => {
                 e.stopPropagation();
                 onSelectView('dashboard');
               }}
-              className="relative w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 via-purple-600 to-pink-500 p-[1.5px] shadow-lg shadow-indigo-500/25 transition-transform group-hover:scale-105 shrink-0"
+              className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-indigo-600 via-purple-600 to-pink-500 p-[1.5px] shadow-lg shadow-indigo-500/25 transition-transform group-hover:scale-105 shrink-0"
             >
               <div className="w-full h-full bg-[#0b0f19] rounded-[10px] flex items-center justify-center overflow-hidden">
                 {settings.brandLogo ? (
@@ -170,7 +188,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     className="w-full h-full object-cover"
                   />
                 ) : (
-                  <span className="text-xl leading-none">☄</span>
+                  <span className="text-lg sm:text-xl leading-none">☄</span>
                 )}
               </div>
             </button>
@@ -179,21 +197,19 @@ export const Navbar: React.FC<NavbarProps> = ({
                 e.stopPropagation();
                 onSelectView('dashboard');
               }}
-              className="text-left"
+              className="text-left min-w-0 max-w-[115px] min-[390px]:max-w-[155px] sm:max-w-none"
             >
-              <div className="flex items-center space-x-1.5">
-                <span className="text-lg font-extrabold tracking-wider bg-gradient-to-r from-white via-indigo-200 to-purple-300 bg-clip-text text-transparent">
-                  {settings.brandName || 'CLICK☄DEALER'}
-                </span>
+              <div className="flex items-center min-w-0">
+                <BrandName3D name={settings.brandName || 'CLICK☄DEALER'} size="md" truncate />
               </div>
-              <p className="text-[10px] text-slate-400 hidden sm:block tracking-wide">
+              <p className="text-[10px] text-slate-400 hidden sm:block tracking-wide truncate">
                 {settings.brandTagline || 'PERFORMANCE AFFILIATE NETWORK'}
               </p>
             </button>
           </div>
         </div>
 
-        {/* Global Search Bar Trigger */}
+        {/* Global Search Bar Trigger (Desktop) */}
         <div className="hidden md:flex items-center flex-1 max-w-md mx-4">
           <button
             onClick={onOpenSearchModal}
@@ -210,7 +226,18 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
 
         {/* Right Action Icons & Profile */}
-        <div className="flex items-center space-x-2.5 sm:space-x-3.5">
+        <div className="flex items-center space-x-1.5 sm:space-x-3.5 shrink-0">
+          {/* Mobile Search Icon */}
+          <button
+            type="button"
+            onClick={onOpenSearchModal}
+            className="md:hidden w-9 h-9 rounded-lg bg-slate-900/80 border border-slate-800 text-slate-300 hover:text-white flex items-center justify-center shrink-0"
+            title="Search"
+            aria-label="Search"
+          >
+            <Search className="w-4 h-4" />
+          </button>
+
           {/* Live Asia/Dhaka Time Display */}
           <div
             className="hidden lg:flex items-center space-x-2 px-2.5 py-1 rounded-lg bg-slate-900/80 border border-slate-800/80 text-xs text-slate-300 shadow-sm"
@@ -226,15 +253,17 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           {/* Theme & Balance Container */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <BalanceDisplay user={currentUser} />
-            <ThemeToggle />
+            <div className="hidden sm:block">
+              <ThemeToggle />
+            </div>
           </div>
 
           {/* Contact Admin or Manager Button */}
           <button
             onClick={onOpenContactModal}
-            className="flex items-center space-x-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 transition-all hover:scale-102"
+            className="hidden sm:flex items-center space-x-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 transition-all hover:scale-102"
             title={
               currentUser.role === 'publisher' &&
               Boolean(currentUser.assignedManagerId || currentUser.referredByManagerId)
@@ -255,19 +284,19 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className="relative">
             <button
               onClick={() => setShowRoleMenu(!showRoleMenu)}
-              className={`flex items-center space-x-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-all ${roleMeta.bg} hover:brightness-110`}
+              className={`flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-all ${roleMeta.bg} hover:brightness-110`}
               title="Switch demo persona to test Super Admin, Manager, and Publisher views"
             >
               {roleMeta.icon}
               <span className="hidden md:inline">{roleMeta.label}</span>
-              <span className="text-[10px] font-mono bg-slate-900/60 text-slate-200 px-1.5 py-0.2 rounded font-bold border border-slate-700/60">
+              <span className="text-[10px] font-mono bg-slate-900/60 text-slate-200 px-1 sm:px-1.5 py-0.2 rounded font-bold border border-slate-700/60">
                 #{currentUser.accountNumber || 100}
               </span>
               <ChevronDown className="w-3 h-3 opacity-70" />
             </button>
 
             {showRoleMenu && (
-              <div className="absolute right-0 mt-2 w-84 bg-slate-900/95 backdrop-blur-xl border border-slate-700/80 rounded-xl shadow-2xl p-2 z-50 animate-in fade-in slide-in-from-top-2">
+              <div className="absolute right-0 mt-2 w-[calc(100vw-1rem)] max-w-[336px] bg-slate-900/95 backdrop-blur-xl border border-slate-700/80 rounded-xl shadow-2xl p-2 z-50 animate-in fade-in slide-in-from-top-2">
                 <div className="px-2.5 py-1.5 border-b border-slate-800 text-[11px] font-semibold text-slate-400 uppercase tracking-wider flex items-center justify-between">
                   <span>Switch Role / User</span>
                   <span className="text-[10px] text-indigo-400">All Accounts Active</span>
@@ -444,7 +473,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* User Profile Avatar & Name */}
           <div
             onClick={() => onSelectView('settings')}
-            className="flex items-center space-x-2 pl-2 border-l border-slate-800 cursor-pointer group hover:opacity-95 transition-opacity"
+            className="flex items-center space-x-2 pl-1.5 sm:pl-2 border-l border-slate-800 cursor-pointer group hover:opacity-95 transition-opacity shrink-0"
             title="Profile & Settings"
           >
             <div className="relative">

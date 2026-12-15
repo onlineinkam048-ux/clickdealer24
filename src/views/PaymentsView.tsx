@@ -53,6 +53,7 @@ import {
   markPaymentPaid,
   rejectPaymentRequest,
   getAllUsers,
+  getCurrentUser,
   getAdminCommissionStats,
   subscribeToStore,
   getSavedPaymentMethods,
@@ -95,7 +96,9 @@ interface PaymentsViewProps {
   currentUser: User;
 }
 
-export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser }) => {
+export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser: initialUser }) => {
+  const [currentUser, setCurrentUser] = useState<User>(() => getCurrentUser() || initialUser);
+  const [allUsers, setAllUsers] = useState<User[]>(() => getAllUsers());
   const [payments, setPayments] = useState<PaymentRequest[]>(getPaymentRequests());
   const [ledger, setLedger] = useState<FinancialLedgerEntry[]>(getFinancialLedger());
   const [activeTab, setActiveTab] = useState<'requests' | 'saved_methods' | 'ledger'>('requests');
@@ -105,12 +108,14 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser }) => {
   // Real-time store synchronization
   useEffect(() => {
     const unsub = subscribeToStore(() => {
+      setCurrentUser(getCurrentUser() || initialUser);
+      setAllUsers(getAllUsers());
       setPayments(getPaymentRequests());
       setLedger(getFinancialLedger());
       setSavedMethods(getSavedPaymentMethods());
     });
     return () => unsub();
-  }, []);
+  }, [initialUser]);
 
   // Modals
   const [isWithdrawModalOpen, setIsWithdrawModalOpen] = useState(false);
@@ -184,7 +189,31 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser }) => {
 
   const settings = getPlatformSettings();
   const isSuperAdmin = currentUser.role === 'super_admin';
-  const allUsers = getAllUsers();
+  const isManager = currentUser.role === 'manager';
+  const hasAssignedManager =
+    currentUser.role === 'publisher' &&
+    Boolean(currentUser.assignedManagerId || currentUser.referredByManagerId);
+
+  const getMethodManagerId = (m: SavedPaymentMethod): string | undefined => {
+    if (m.managerId) return m.managerId;
+    const owner = allUsers.find((u) => u.id === m.userId);
+    return owner?.role === 'publisher'
+      ? owner.assignedManagerId || owner.referredByManagerId
+      : undefined;
+  };
+
+  const canReviewMethod = (m: SavedPaymentMethod): boolean => {
+    const mgrId = getMethodManagerId(m);
+    if (isSuperAdmin) return !mgrId;
+    if (isManager) return m.userId !== currentUser.id && mgrId === currentUser.id;
+    return false;
+  };
+
+  const canViewMethodInRegistry = (m: SavedPaymentMethod): boolean => {
+    if (isSuperAdmin) return !getMethodManagerId(m);
+    if (isManager) return m.userId === currentUser.id || getMethodManagerId(m) === currentUser.id;
+    return m.userId === currentUser.id;
+  };
 
   const handleCopy = (text: string, id: string) => {
     navigator.clipboard.writeText(text);
@@ -234,11 +263,17 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser }) => {
 
       // User role filter
       if (roleFilter !== 'all') {
-        const isAdmin = p.userRole === 'super_admin' || p.publisherId === 'user_admin';
-        const isMgr = !isAdmin && (p.userRole === 'manager' || p.publisherName.toLowerCase().includes('manager') || p.publisherId.includes('mgr'));
-        if (roleFilter === 'super_admin' && !isAdmin) return false;
-        if (roleFilter === 'manager' && !isMgr) return false;
-        if (roleFilter === 'publisher' && (isAdmin || isMgr)) return false;
+        const reqUser = allUsers.find((u) => u.id === p.publisherId);
+        const resolvedRole = p.userRole || reqUser?.role;
+        const isAdminReq = resolvedRole === 'super_admin' || p.publisherId === 'user_admin';
+        const isMgrReq =
+          !isAdminReq &&
+          (resolvedRole === 'manager' ||
+            p.publisherName.toLowerCase().includes('manager') ||
+            p.publisherId.includes('mgr'));
+        if (roleFilter === 'super_admin' && !isAdminReq) return false;
+        if (roleFilter === 'manager' && !isMgrReq) return false;
+        if (roleFilter === 'publisher' && (isAdminReq || isMgrReq)) return false;
       }
 
       // Search query
@@ -272,17 +307,22 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser }) => {
     return savedMethods.filter((m) => m.userId === currentUser.id && m.status === 'pending');
   }, [savedMethods, currentUser.id]);
 
+  const registrySavedMethods = useMemo(() => {
+    return savedMethods.filter(canViewMethodInRegistry);
+  }, [savedMethods, allUsers, isSuperAdmin, isManager, currentUser.id]);
+
   const pendingSavedMethodsCount = useMemo(() => {
-    return savedMethods.filter((m) => m.status === 'pending').length;
-  }, [savedMethods]);
+    if (isSuperAdmin) {
+      return registrySavedMethods.filter((m) => m.status === 'pending').length;
+    }
+    if (isManager) {
+      return savedMethods.filter((m) => canReviewMethod(m) && m.status === 'pending').length;
+    }
+    return userSavedPendingMethods.length;
+  }, [savedMethods, registrySavedMethods, allUsers, isSuperAdmin, isManager, currentUser.id, userSavedPendingMethods.length]);
 
   const visibleSavedMethods = useMemo(() => {
-    return savedMethods.filter((m) => {
-      // Non-admins can only see their own saved payment methods
-      if (!isSuperAdmin && m.userId !== currentUser.id) {
-        return false;
-      }
-
+    return registrySavedMethods.filter((m) => {
       // Gateway filter
       if (methodGatewayFilter !== 'all' && m.method !== methodGatewayFilter) {
         return false;
@@ -293,8 +333,8 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser }) => {
         return false;
       }
 
-      // Role filter (Super Admin only)
-      if (isSuperAdmin && methodRoleFilter !== 'all' && m.userRole !== methodRoleFilter) {
+      // Role filter (Super Admin & Manager)
+      if ((isSuperAdmin || isManager) && methodRoleFilter !== 'all' && m.userRole !== methodRoleFilter) {
         return false;
       }
 
@@ -313,7 +353,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser }) => {
 
       return true;
     });
-  }, [savedMethods, isSuperAdmin, currentUser.id, methodGatewayFilter, methodStatusFilter, methodRoleFilter, methodSearchQuery]);
+  }, [registrySavedMethods, isSuperAdmin, isManager, methodGatewayFilter, methodStatusFilter, methodRoleFilter, methodSearchQuery]);
 
   // Handle Selecting a Saved Method in the Withdrawal Modal
   const handleSelectSavedMethodInWithdrawal = (methodId: string) => {
@@ -761,15 +801,17 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser }) => {
           <span>
             {isSuperAdmin
               ? 'Saved Methods & Admin Approval (পেমেন্ট মেথড অনুমোদন ও তালিকা)'
+              : isManager
+              ? 'Saved Methods & Team Approval (পেমেন্ট মেথড ও টিম অনুমোদন)'
               : 'Saved Payment Methods (সেভ করা পেমেন্ট মেথড)'}
           </span>
-          {isSuperAdmin && pendingSavedMethodsCount > 0 ? (
+          {(isSuperAdmin || isManager) && pendingSavedMethodsCount > 0 ? (
             <span className="px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 font-extrabold text-[10px] animate-pulse">
               {pendingSavedMethodsCount} Pending
             </span>
           ) : (
             <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 text-[10px]">
-              {isSuperAdmin ? savedMethods.length : userSavedApprovedMethods.length}
+              {isSuperAdmin || isManager ? registrySavedMethods.length : userSavedApprovedMethods.length}
             </span>
           )}
         </button>
@@ -920,9 +962,11 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser }) => {
                     const net = req.netAmount ?? Number((req.amount - fee).toFixed(2));
                     const rate = req.bdtExchangeRate || liveExchangeRate;
                     const bdt = req.bdtAmount ?? Number((net * rate).toFixed(2));
-                    const isAdmin = req.userRole === 'super_admin' || req.publisherId === 'user_admin';
-                    const isManager = !isAdmin && (
-                      req.userRole === 'manager' ||
+                    const reqUser = allUsers.find((u) => u.id === req.publisherId);
+                    const resolvedRole = req.userRole || reqUser?.role;
+                    const isAdmin = resolvedRole === 'super_admin' || req.publisherId === 'user_admin';
+                    const isManagerReq = !isAdmin && (
+                      resolvedRole === 'manager' ||
                       req.publisherName.toLowerCase().includes('manager') ||
                       req.publisherId.includes('mgr')
                     );
@@ -948,12 +992,12 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser }) => {
                               className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase border shrink-0 ${
                                 isAdmin
                                   ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
-                                  : isManager
+                                  : isManagerReq
                                   ? 'bg-purple-500/20 text-purple-300 border-purple-500/30'
                                   : 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30'
                               }`}
                             >
-                              {isAdmin ? 'Admin' : isManager ? 'Manager' : 'User'}
+                              {isAdmin ? 'Admin' : isManagerReq ? 'Manager' : 'User'}
                             </span>
 
                             {/* Publisher Name */}
@@ -1142,9 +1186,11 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser }) => {
                       const net = req.netAmount ?? Number((req.amount - fee).toFixed(2));
                       const rate = req.bdtExchangeRate || liveExchangeRate;
                       const bdt = req.bdtAmount ?? Number((net * rate).toFixed(2));
-                      const isAdmin = req.userRole === 'super_admin' || req.publisherId === 'user_admin';
-                      const isManager = !isAdmin && (
-                        req.userRole === 'manager' ||
+                      const reqUser = allUsers.find((u) => u.id === req.publisherId);
+                      const resolvedRole = req.userRole || reqUser?.role;
+                      const isAdmin = resolvedRole === 'super_admin' || req.publisherId === 'user_admin';
+                      const isManagerReq = !isAdmin && (
+                        resolvedRole === 'manager' ||
                         req.publisherName.toLowerCase().includes('manager') ||
                         req.publisherId.includes('mgr')
                       );
@@ -1166,12 +1212,12 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser }) => {
                                 className={`text-[10px] font-bold px-1.5 py-0.5 rounded uppercase border ${
                                   isAdmin
                                     ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
-                                    : isManager
+                                    : isManagerReq
                                     ? 'bg-purple-500/20 text-purple-300 border-purple-500/30'
                                     : 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30'
                                 }`}
                               >
-                                {isAdmin ? 'Admin' : isManager ? 'Manager' : 'User'}
+                                {isAdmin ? 'Admin' : isManagerReq ? 'Manager' : 'User'}
                               </span>
                               <span className="font-semibold text-slate-200 truncate">{req.publisherName}</span>
                             </div>
@@ -1345,13 +1391,19 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser }) => {
                 <h3 className="text-base font-extrabold text-white">
                   {isSuperAdmin
                     ? 'Payment Methods Approval & Registry (পেমেন্ট মেথড রেজিস্ট্রি ও অ্যাডমিন অনুমোদন)'
+                    : isManager
+                    ? 'Saved Payment Methods & Team Approval (নিজস্ব ও রেফার্ড ইউজার মেথড অনুমোদন)'
                     : 'My Saved Payment Methods (আমার সেভ করা পেমেন্ট মেথড)'}
                 </h3>
               </div>
               <p className="text-xs text-slate-400 mt-1.5 max-w-3xl leading-relaxed">
                 {isSuperAdmin
-                  ? 'ম্যানেজার ও পাবলিশারদের সেভ করা পেমেন্ট মেথড এখানে জমা হয়। অ্যাডমিন ব্যাংক ও ওয়ালেট তথ্য যাচাই করে অনুমোদন (Approve) বা বাতিল (Reject) করবেন। অনুমোদিত মেথড দিয়ে ইউজার ও ম্যানেজাররা ১-ক্লিকে উইথড্র করতে পারবেন।'
-                  : 'আপনার বিকাশ, নগদ, রকেট বা ব্যাংক অ্যাকাউন্ট একবার সেভ করে রাখুন। অ্যাডমিন অ্যাকাউন্ট তথ্য যাচাই করে অনুমোদন (Approve) দিলে উইথড্রয়ালের সময় বারবার নম্বর ও ব্যাংক তথ্য টাইপ করতে হবে না।'}
+                  ? 'ম্যানেজার ও সরাসরি/অ্যাডমিন-রেফার্ড পাবলিশারদের সেভ করা পেমেন্ট মেথড এখানে জমা হয়। অ্যাডমিন ব্যাংক ও ওয়ালেট তথ্য যাচাই করে অনুমোদন (Approve) বা বাতিল (Reject) করবেন।'
+                  : isManager
+                  ? 'এখানে আপনার নিজস্ব সেভ করা পেমেন্ট মেথড (অ্যাডমিন অনুমোদনের জন্য) এবং আপনার রেফার থেকে অ্যাকাউন্ট করা ইউজারদের পেমেন্ট মেথড দেখতে ও অনুমোদন/বাতিল করতে পারবেন।'
+                  : hasAssignedManager
+                  ? 'আপনার বিকাশ, নগদ, রকেট বা ব্যাংক অ্যাকাউন্ট একবার সেভ করে রাখুন। আপনার ম্যানেজার তথ্য যাচাই করে অনুমোদন (Approve) দিলে উইথড্রয়ালের সময় ১-ক্লিকে সিলেক্ট করতে পারবেন।'
+                  : 'আপনার বিকাশ, নগদ, রকেট বা ব্যাংক অ্যাকাউন্ট একবার সেভ করে রাখুন। অ্যাডমিন অ্যাকাউন্ট তথ্য যাচাই করে অনুমোদন (Approve) দিলে উইথড্রয়ালের সময় বারবার নম্বর ও ব্যাংক তথ্য টাইপ করতে হবে না।'}
               </p>
             </div>
 
@@ -1377,25 +1429,27 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser }) => {
             <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3.5">
               <span className="text-[11px] text-slate-400 font-medium">Total Saved Methods</span>
               <p className="text-xl font-bold font-mono text-white mt-0.5">
-                {isSuperAdmin ? savedMethods.length : savedMethods.filter((m) => m.userId === currentUser.id).length}
+                {isSuperAdmin || isManager
+                  ? registrySavedMethods.length
+                  : savedMethods.filter((m) => m.userId === currentUser.id).length}
               </p>
             </div>
 
             <div className="bg-slate-900/80 border border-emerald-500/30 rounded-xl p-3.5 bg-emerald-950/15">
               <span className="text-[11px] text-emerald-300 font-bold">Approved &amp; Active</span>
               <p className="text-xl font-bold font-mono text-emerald-400 mt-0.5">
-                {isSuperAdmin
-                  ? savedMethods.filter((m) => m.status === 'approved').length
+                {isSuperAdmin || isManager
+                  ? registrySavedMethods.filter((m) => m.status === 'approved').length
                   : userSavedApprovedMethods.length}
               </p>
             </div>
 
             <div className="bg-slate-900/80 border border-amber-500/30 rounded-xl p-3.5 bg-amber-950/15">
-              <span className="text-[11px] text-amber-300 font-bold">Pending Admin Review</span>
+              <span className="text-[11px] text-amber-300 font-bold">
+                {isManager ? 'Pending Team Approval' : hasAssignedManager ? 'Pending Manager Review' : 'Pending Admin Review'}
+              </span>
               <p className="text-xl font-bold font-mono text-amber-400 mt-0.5">
-                {isSuperAdmin
-                  ? pendingSavedMethodsCount
-                  : userSavedPendingMethods.length}
+                {pendingSavedMethodsCount}
               </p>
             </div>
 
@@ -1454,8 +1508,8 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser }) => {
                 </select>
               </div>
 
-              {/* Role Filter (Super Admin) */}
-              {isSuperAdmin && (
+              {/* Role Filter (Super Admin & Manager) */}
+              {(isSuperAdmin || isManager) && (
                 <div className="flex items-center space-x-1 bg-slate-950 border border-slate-800 px-2.5 py-1.5 rounded-xl">
                   <span className="text-slate-400 text-[11px]">Account:</span>
                   <select
@@ -1464,9 +1518,9 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser }) => {
                     className="bg-transparent text-slate-200 font-semibold focus:outline-none cursor-pointer"
                   >
                     <option value="all">All Roles</option>
-                    <option value="super_admin">Super Admin (অ্যাডমিন নিজস্ব)</option>
-                    <option value="manager">Affiliate Managers</option>
-                    <option value="publisher">Publishers / Users</option>
+                    {isSuperAdmin && <option value="super_admin">Super Admin (অ্যাডমিন নিজস্ব)</option>}
+                    <option value="manager">{isManager ? 'My Own Methods (ম্যানেজার)' : 'Affiliate Managers'}</option>
+                    <option value="publisher">{isManager ? 'Referred Users (টিম ইউজার)' : 'Direct / Admin Publishers'}</option>
                   </select>
                 </div>
               )}
@@ -1533,7 +1587,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser }) => {
                         {m.status === 'pending' && (
                           <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 flex items-center">
                             <Clock className="w-3.5 h-3.5 mr-1 text-amber-400" />
-                            Pending Admin Approval
+                            {getMethodManagerId(m) ? 'Pending Manager Approval' : 'Pending Admin Approval'}
                           </span>
                         )}
                         {m.status === 'rejected' && (
@@ -1545,8 +1599,8 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser }) => {
                       </div>
                     </div>
 
-                    {/* Owner Information (for Admin view) */}
-                    {isSuperAdmin && (
+                    {/* Owner Information (for Admin & Manager team review) */}
+                    {(isSuperAdmin || (isManager && m.userId !== currentUser.id)) && (
                       <div className="py-2.5 flex items-center justify-between text-xs border-b border-slate-800/60">
                         <span className="text-slate-400 text-[11px]">Account Owner:</span>
                         <div className="flex items-center space-x-1.5">
@@ -1620,7 +1674,9 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser }) => {
                     {m.status === 'pending' && (
                       <p className="text-[10px] text-amber-300/90 mt-2 flex items-center">
                         <Clock className="w-3 h-3 mr-1 text-amber-400 shrink-0" />
-                        অ্যাডমিন পুঙ্খানুপুঙ্খ তথ্য চেক করার পর অনুমোদন (Approve) দিলে এটি দিয়ে সরাসরি টাকা তোলা যাবে।
+                        {getMethodManagerId(m)
+                          ? 'ম্যানেজার পুঙ্খানুপুঙ্খ তথ্য চেক করার পর অনুমোদন (Approve) দিলে এটি দিয়ে সরাসরি টাকা তোলা যাবে।'
+                          : 'অ্যাডমিন পুঙ্খানুপুঙ্খ তথ্য চেক করার পর অনুমোদন (Approve) দিলে এটি দিয়ে সরাসরি টাকা তোলা যাবে।'}
                       </p>
                     )}
                   </div>
@@ -1632,8 +1688,8 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser }) => {
                     </span>
 
                     <div className="flex items-center space-x-2">
-                      {/* Admin Approval & Rejection buttons */}
-                      {isSuperAdmin && m.status === 'pending' && (
+                      {/* Admin or Referring Manager Approval & Rejection buttons */}
+                      {canReviewMethod(m) && m.status === 'pending' && (
                         <>
                           <button
                             onClick={() => handleApproveMethod(m.id)}
@@ -1654,8 +1710,8 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser }) => {
                         </>
                       )}
 
-                      {/* Admin Re-Approve if rejected */}
-                      {isSuperAdmin && m.status === 'rejected' && (
+                      {/* Admin or Referring Manager Re-Approve if rejected */}
+                      {canReviewMethod(m) && m.status === 'rejected' && (
                         <button
                           onClick={() => handleApproveMethod(m.id)}
                           className="px-3 py-1.5 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/40 text-emerald-300 text-xs font-semibold border border-emerald-500/30 transition-all"
@@ -1675,8 +1731,8 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser }) => {
                         </button>
                       )}
 
-                      {/* Owner / Admin Delete */}
-                      {(isOwner || isSuperAdmin) && (
+                      {/* Owner / Reviewer Delete */}
+                      {(isOwner || canReviewMethod(m)) && (
                         <button
                           onClick={() => handleDeleteMethod(m.id)}
                           title="Delete Payment Method"
@@ -1889,7 +1945,10 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser }) => {
                   <div className="p-2.5 rounded-xl bg-amber-950/20 border border-amber-500/30 text-[11px] text-amber-300 flex items-center">
                     <Clock className="w-3.5 h-3.5 mr-1.5 text-amber-400 shrink-0" />
                     <span>
-                      আপনার <strong>{userSavedPendingMethods.length}টি মেথড</strong> অ্যাডমিন অনুমোদনের অপেক্ষায় আছে (Pending Admin Approval)। অ্যাডমিন চেক করে অনুমোদন দিলে আপনি সেটি দিয়ে উইথড্র করতে পারবেন।
+                      আপনার <strong>{userSavedPendingMethods.length}টি মেথড</strong>{' '}
+                      {hasAssignedManager
+                        ? 'ম্যানেজার অনুমোদনের অপেক্ষায় আছে (Pending Manager Approval)। আপনার ম্যানেজার চেক করে অনুমোদন দিলে আপনি সেটি দিয়ে উইথড্র করতে পারবেন।'
+                        : 'অ্যাডমিন অনুমোদনের অপেক্ষায় আছে (Pending Admin Approval)। অ্যাডমিন চেক করে অনুমোদন দিলে আপনি সেটি দিয়ে উইথড্র করতে পারবেন।'}
                     </span>
                   </div>
                 )}
@@ -2209,7 +2268,10 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser }) => {
                           className="w-full px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white text-xs"
                         />
                         <span className="text-[10px] text-amber-300 block">
-                          ℹ️ এই মেথডটি আপনার প্রোফাইলে সেভ হবে এবং অ্যাডমিন অনুমোদনের (Admin Approval) জন্য পেন্ডিং থাকবে।
+                          ℹ️{' '}
+                          {hasAssignedManager
+                            ? 'এই মেথডটি আপনার প্রোফাইলে সেভ হবে এবং আপনার ম্যানেজারের অনুমোদনের (Manager Approval) জন্য পেন্ডিং থাকবে।'
+                            : 'এই মেথডটি আপনার প্রোফাইলে সেভ হবে এবং অ্যাডমিন অনুমোদনের (Admin Approval) জন্য পেন্ডিং থাকবে।'}
                         </span>
                       </div>
                     )}
@@ -2913,11 +2975,15 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser }) => {
               <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-[11px] space-y-1">
                 <span className="font-bold text-amber-400 flex items-center">
                   <Shield className="w-3.5 h-3.5 mr-1" />
-                  Admin Approval Required (অ্যাডমিন অনুমোদন বাধ্যতামূলক):
+                  {hasAssignedManager
+                    ? 'Manager Approval Required (ম্যানেজার অনুমোদন বাধ্যতামূলক):'
+                    : 'Admin Approval Required (অ্যাডমিন অনুমোদন বাধ্যতামূলক):'}
                 </span>
                 <p className="text-slate-400 leading-relaxed">
                   {isSuperAdmin
                     ? 'অ্যাডমিন অ্যাকাউন্ট দ্বারা সংরক্ষিত পেমেন্ট মেথড সরাসরি অনুমোদিত ও সক্রিয় হিসেবে যুক্ত হবে।'
+                    : hasAssignedManager
+                    ? 'আপনার সেভ করা পেমেন্ট মেথড আপনার ম্যানেজারের কাছে অনুমোদনের (Pending Manager Approval) জন্য জমা হবে। ম্যানেজার তথ্য যাচাই করে অনুমোদন দিলে আপনি উইথড্রয়াল করার সময় এটি ১-ক্লিকে সিলেক্ট করতে পারবেন।'
                     : 'আপনার সেভ করা পেমেন্ট মেথড অ্যাডমিন প্যানেলে অনুমোদনের (Pending Admin Approval) জন্য জমা হবে। অ্যাডমিন সবকিছু চেক করে অনুমোদন দিলে আপনি উইথড্রয়াল করার সময় এটি ১-ক্লিকে সিলেক্ট করতে পারবেন।'}
                 </p>
               </div>
@@ -2944,8 +3010,8 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ currentUser }) => {
         </div>
       )}
 
-      {/* ================= MODAL 5: Admin Reject Saved Payment Method ================= */}
-      {rejectMethodTarget && isSuperAdmin && (
+      {/* ================= MODAL 5: Admin / Referring Manager Reject Saved Payment Method ================= */}
+      {rejectMethodTarget && canReviewMethod(rejectMethodTarget) && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-rose-500/40 rounded-2xl max-w-md w-full p-6 shadow-2xl animate-in zoom-in-95">
             <div className="flex items-center justify-between pb-3.5 border-b border-slate-800">
