@@ -197,12 +197,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                 e.stopPropagation();
                 onSelectView('dashboard');
               }}
-              className="text-left min-w-0 max-w-[115px] min-[390px]:max-w-[155px] sm:max-w-none"
+              className="text-left min-w-0"
             >
               <div className="flex items-center min-w-0">
-                <BrandName3D name={settings.brandName || 'CLICK☄DEALER'} size="md" truncate />
+                <BrandName3D name={settings.brandName || 'CLICK☄DEALER'} size="md" />
               </div>
-              <p className="text-[10px] text-slate-400 hidden sm:block tracking-wide truncate">
+              <p className="text-[10px] text-slate-400 tracking-wide leading-tight whitespace-nowrap">
                 {settings.brandTagline || 'PERFORMANCE AFFILIATE NETWORK'}
               </p>
             </button>

@@ -87,7 +87,9 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
       setAuthReady(true);
-      if (!user) {
+      if (user) {
+        void testConnection().then((ok) => setIsConnected(ok));
+      } else {
         resetSyncMemoryCache();
         initialSyncedUidRef.current = null;
       }
