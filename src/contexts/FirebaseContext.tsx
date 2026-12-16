@@ -57,6 +57,10 @@ function formatSyncErrorMessage(err: unknown): string {
   } catch {
     // Plain error string
   }
+  if (raw.includes('unauthorized-domain')) {
+    const host = typeof window !== 'undefined' ? window.location.hostname : '';
+    return `Firebase: Error (auth/unauthorized-domain) — বর্তমান ডোমেইন (${host}) Firebase Authentication-এ অনুমোদিত নয়। Render ডোমেইনে Google Sign-In চালাতে Firebase Console > Authentication > Settings > Authorized domains-এ "${host}" যোগ করুন (নিজস্ব Firebase প্রজেক্টের VITE_FIREBASE_* ভ্যারিয়েবল ব্যবহার করলে), অথবা AI Studio লিংক থেকে Cloud Sync ও নিচের JSON Backup/Restore ব্যবহার করুন।`;
+  }
   if (raw.includes('popup-closed-by-user')) {
     return 'Google সাইন-ইন পপআপ বন্ধ করা হয়েছে।';
   }

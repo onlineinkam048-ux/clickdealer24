@@ -5624,6 +5624,88 @@ export function getPublicNetworkStats(): {
   };
 }
 
+export interface PlatformSnapshotPayload {
+  version: number;
+  exportedAt: string;
+  data: Record<string, unknown>;
+}
+
+const SNAPSHOT_KEYS: string[] = [
+  STORAGE_KEYS.USERS,
+  STORAGE_KEYS.MANAGERS,
+  STORAGE_KEYS.OFFERS,
+  STORAGE_KEYS.SMARTLINKS,
+  STORAGE_KEYS.CLICKS,
+  STORAGE_KEYS.CONVERSIONS,
+  STORAGE_KEYS.PAYMENTS,
+  STORAGE_KEYS.SAVED_PAYMENT_METHODS,
+  STORAGE_KEYS.LEDGER,
+  STORAGE_KEYS.INVOICES,
+  STORAGE_KEYS.CONVERSATIONS,
+  STORAGE_KEYS.MESSAGES,
+  STORAGE_KEYS.AUDIT_LOGS,
+  STORAGE_KEYS.SETTINGS,
+  STORAGE_KEYS.DEVICES,
+  STORAGE_KEYS.DELETED_USERS,
+  STORAGE_KEYS.DELETED_MANAGERS,
+  STORAGE_KEYS.DELETED_OFFERS,
+  STORAGE_KEYS.DELETED_SMARTLINKS,
+  STORAGE_KEYS.DELETED_CONVERSATIONS,
+  STORAGE_KEYS.DELETED_SAVED_METHODS,
+];
+
+export function exportPlatformSnapshot(): PlatformSnapshotPayload {
+  const data: Record<string, unknown> = {};
+  SNAPSHOT_KEYS.forEach((key) => {
+    const raw = localStorage.getItem(key);
+    if (raw !== null) {
+      try {
+        data[key] = JSON.parse(raw);
+      } catch {
+        data[key] = raw;
+      }
+    }
+  });
+  return {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    data,
+  };
+}
+
+export async function importPlatformSnapshot(
+  rawPayload: unknown
+): Promise<{ success: boolean; restoredKeys: number; error?: string }> {
+  if (!rawPayload || typeof rawPayload !== 'object') {
+    return { success: false, restoredKeys: 0, error: 'অবৈধ ব্যাকআপ ফাইল ফরম্যাট।' };
+  }
+  const obj = rawPayload as Record<string, unknown>;
+  const dataMap =
+    obj.data && typeof obj.data === 'object'
+      ? (obj.data as Record<string, unknown>)
+      : obj;
+
+  let restoredKeys = 0;
+  SNAPSHOT_KEYS.forEach((key) => {
+    if (key in dataMap && dataMap[key] !== undefined) {
+      localStorage.setItem(key, JSON.stringify(dataMap[key]));
+      restoredKeys += 1;
+    }
+  });
+
+  if (restoredKeys === 0) {
+    return {
+      success: false,
+      restoredKeys: 0,
+      error: 'ব্যাকআপ ফাইলে কোনো সংরক্ষিত ডেটা পাওয়া যায়নি।',
+    };
+  }
+
+  notifyListeners();
+  await syncConfigToServer(true);
+  return { success: true, restoredKeys };
+}
+
 export function resetDatabase() {
   console.log('DEBUG: Force resetting database...');
   localStorage.clear();

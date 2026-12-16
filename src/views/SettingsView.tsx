@@ -62,6 +62,8 @@ import {
   addConversionType,
   deleteConversionType,
   resetConversionTypes,
+  exportPlatformSnapshot,
+  importPlatformSnapshot,
 } from '../lib/storage';
 
 interface SettingsViewProps {
@@ -92,6 +94,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser: initial
   const [convTypeNotice, setConvTypeNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const brandLogoFileRef = useRef<HTMLInputElement>(null);
+  const backupFileRef = useRef<HTMLInputElement>(null);
   const {
     firebaseUser,
     authReady,
@@ -108,6 +111,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser: initial
     clearSyncError,
   } = useFirebase();
   const [firebaseNotice, setFirebaseNotice] = useState<string | null>(null);
+  const [backupError, setBackupError] = useState<string | null>(null);
+  const [copiedDomain, setCopiedDomain] = useState(false);
 
   React.useEffect(() => {
     const unsub = subscribeToStore(() => {
@@ -1242,208 +1247,377 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser: initial
       )}
 
       {/* TAB 3: Firebase Cloud Database & Sync */}
-      {activeTab === 'firebase' && isSuperAdmin && (
-        <div className="space-y-4">
-          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
-              <div className="flex items-center space-x-2">
-                <Database className="w-4 h-4 text-amber-400" />
-                <h3 className="text-xs font-bold text-white uppercase tracking-wider">
-                  Cloud Firestore Database & Auto-Sync
-                </h3>
-              </div>
+      {activeTab === 'firebase' && isSuperAdmin && (() => {
+        const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+        const isRenderOrExternalHost = Boolean(
+          currentHost &&
+            !currentHost.endsWith('.run.app') &&
+            currentHost !== 'localhost' &&
+            currentHost !== '127.0.0.1'
+        );
 
-              {authReady && (
+        const handleCopyDomain = () => {
+          if (!currentHost || typeof navigator === 'undefined' || !navigator.clipboard) return;
+          void navigator.clipboard.writeText(currentHost).then(() => {
+            setCopiedDomain(true);
+            window.setTimeout(() => setCopiedDomain(false), 2000);
+          });
+        };
+
+        const handleDownloadSnapshot = () => {
+          setBackupError(null);
+          setFirebaseNotice(null);
+          try {
+            const snapshot = exportPlatformSnapshot();
+            const jsonText = JSON.stringify(snapshot, null, 2);
+            const blob = new Blob([jsonText], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const dateStr = new Date().toISOString().slice(0, 10);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `clickdealer-backup-${dateStr}.json`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            setFirebaseNotice(
+              'সম্পূর্ণ প্ল্যাটফর্ম ব্যাকআপ (.json) ফাইল ডাউনলোড হয়েছে। Render রিডেপ্লয় বা সার্ভার রিস্টার্টের পর এটি রিস্টোর করতে পারবেন।'
+            );
+          } catch {
+            setBackupError('ব্যাকআপ ফাইল তৈরি করতে সমস্যা হয়েছে।');
+          }
+        };
+
+        const handleImportSnapshotFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) return;
+          setBackupError(null);
+          setFirebaseNotice(null);
+          try {
+            const text = await file.text();
+            const parsed = JSON.parse(text);
+            const result = await importPlatformSnapshot(parsed);
+            if (!result.success) {
+              setBackupError(result.error || 'ব্যাকআপ ফাইল রিস্টোর করা যায়নি।');
+              return;
+            }
+            setFirebaseNotice(
+              `সফলভাবে ${result.restoredKeys}টি ডেটা সেকশন রিস্টোর এবং সার্ভারে সিঙ্ক করা হয়েছে।`
+            );
+          } catch {
+            setBackupError('সঠিক JSON ব্যাকআপ ফাইল নির্বাচন করুন।');
+          }
+        };
+
+        return (
+          <div className="space-y-4">
+            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
                 <div className="flex items-center space-x-2">
-                  {firebaseUser ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFirebaseNotice(null);
-                        void signOutFirebase();
-                      }}
-                      className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center space-x-1.5 transition"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      <span>Sign Out ({firebaseUser.email})</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFirebaseNotice(null);
-                        void signInWithGoogle();
-                      }}
-                      className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center space-x-1.5 transition shadow-lg shadow-indigo-600/30"
-                    >
-                      <LogIn className="w-3.5 h-3.5" />
-                      <span>Google দিয়ে সাইন ইন করুন</span>
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {syncError && (
-              <div className="p-3 rounded-xl bg-rose-950/70 border border-rose-500/40 text-xs text-rose-200 flex items-start justify-between gap-2">
-                <div className="flex items-start space-x-2">
-                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-                  <span>{syncError}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={clearSyncError}
-                  className="text-[11px] text-rose-300 hover:text-white underline shrink-0"
-                >
-                  বন্ধ করুন
-                </button>
-              </div>
-            )}
-
-            {firebaseNotice && (
-              <div className="p-3 rounded-xl bg-emerald-950/70 border border-emerald-500/40 text-xs text-emerald-200 flex items-center space-x-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>{firebaseNotice}</span>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block">Project ID</span>
-                <p className="text-slate-200 font-mono text-[11px] mt-1 break-all">
-                  {FIREBASE_APP_INFO.projectId}
-                </p>
-              </div>
-              <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block">Firestore Database</span>
-                <p className="text-indigo-300 font-mono text-[11px] mt-1 break-all">
-                  {FIREBASE_APP_INFO.databaseId}
-                </p>
-              </div>
-              <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block">Sync Account Status</span>
-                <p
-                  className={`font-semibold text-[11px] mt-1 ${
-                    firebaseUser && isAdminEmail
-                      ? 'text-emerald-400'
-                      : firebaseUser
-                      ? 'text-amber-400'
-                      : 'text-slate-400'
-                  }`}
-                >
-                  {firebaseUser && isAdminEmail
-                    ? `সংযুক্ত (${firebaseUser.email})`
-                    : firebaseUser
-                    ? `ভিন্ন ইমেইল (${firebaseUser.email}) — অ্যাডমিন ইমেইল নয়`
-                    : isConnected
-                    ? 'সাইন ইন করা নেই'
-                    : 'অফলাইন / কনফিগারেশন ত্রুটি'}
-                </p>
-              </div>
-            </div>
-
-            {firebaseUser && !isAdminEmail && (
-              <div className="p-3.5 rounded-xl bg-amber-950/50 border border-amber-500/40 text-xs text-amber-200 leading-relaxed">
-                বর্তমানে আপনি <span className="font-mono font-semibold">{firebaseUser.email}</span> দিয়ে সাইন ইন করেছেন। ক্লাউড ডেটাবেজ সিঙ্ক করার জন্য অনুগ্রহ করে Sign Out করে আপনার অ্যাডমিন Google অ্যাকাউন্ট (<span className="font-mono">onlineinkam048@gmail.com</span> অথবা <span className="font-mono">clickdealeradmin@gmail.com</span>) দিয়ে সাইন ইন করুন।
-              </div>
-            )}
-
-            {firebaseUser && isAdminEmail && (
-              <div className="p-4 rounded-xl bg-slate-950/80 border border-slate-800 space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <div className="flex items-center space-x-2 text-xs font-semibold text-emerald-400">
-                      <ShieldCheck className="w-4 h-4" />
-                      <span>অটো-সিঙ্ক চালু আছে (সকল পরিবর্তন স্বয়ংক্রিয়ভাবে Firestore-এ সেভ হয়)</span>
-                    </div>
-                    <p className="text-[11px] text-slate-400 mt-1">
-                      {lastSyncedAt
-                        ? `সর্বশেষ সিঙ্ক: ${new Date(lastSyncedAt).toLocaleString()}`
-                        : 'যেকোনো পরিবর্তন ২.৫ সেকেন্ডের মধ্যে স্বয়ংক্রিয়ভাবে ব্যাকআপ হবে।'}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={isSyncing}
-                      onClick={() => {
-                        setFirebaseNotice(null);
-                        void backupNow(true).then((res) => {
-                          if (res) {
-                            setFirebaseNotice(
-                              `সফলভাবে ক্লাউডে ব্যাকআপ হয়েছে (আপডেট: ${res.pushedDocs} ডকুমেন্ট, মুছে ফেলা: ${res.deletedDocs})।`
-                            );
-                          }
-                        });
-                      }}
-                      className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center space-x-1.5 transition"
-                    >
-                      {isSyncing ? (
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <UploadCloud className="w-3.5 h-3.5" />
-                      )}
-                      <span>এখনই ক্লাউডে সেভ করুন</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={isSyncing}
-                      onClick={() => {
-                        setFirebaseNotice(null);
-                        void restoreNow(true).then((res) => {
-                          if (res) {
-                            setFirebaseNotice(
-                              res.pulledDocs > 0
-                                ? `ক্লাউড থেকে সফলভাবে ${res.pulledDocs}টি রেকর্ড রিস্টোর করা হয়েছে এবং সার্ভারে সিঙ্ক হয়েছে।`
-                                : 'ক্লাউডে এখনো কোনো সংরক্ষিত ডেটা নেই।'
-                            );
-                          }
-                        });
-                      }}
-                      className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center space-x-1.5 transition"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>ক্লাউড থেকে রিস্টোর করুন</span>
-                    </button>
-                  </div>
+                  <Database className="w-4 h-4 text-amber-400" />
+                  <h3 className="text-xs font-bold text-white uppercase tracking-wider">
+                    Cloud Firestore Database & Auto-Sync
+                  </h3>
                 </div>
 
-                {lastSyncSummary && (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-800/80 text-[11px]">
-                    <div className="p-2 rounded-lg bg-slate-900 text-slate-300">
-                      Users: <span className="font-bold text-white">{lastSyncSummary.collections.users}</span>
-                    </div>
-                    <div className="p-2 rounded-lg bg-slate-900 text-slate-300">
-                      Managers: <span className="font-bold text-white">{lastSyncSummary.collections.managers}</span>
-                    </div>
-                    <div className="p-2 rounded-lg bg-slate-900 text-slate-300">
-                      Offers: <span className="font-bold text-white">{lastSyncSummary.collections.offers}</span>
-                    </div>
-                    <div className="p-2 rounded-lg bg-slate-900 text-slate-300">
-                      Smartlinks: <span className="font-bold text-white">{lastSyncSummary.collections.smartlinks}</span>
-                    </div>
+                {authReady && (
+                  <div className="flex items-center space-x-2">
+                    {firebaseUser ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFirebaseNotice(null);
+                          setBackupError(null);
+                          void signOutFirebase();
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center space-x-1.5 transition"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>Sign Out ({firebaseUser.email})</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFirebaseNotice(null);
+                          setBackupError(null);
+                          void signInWithGoogle();
+                        }}
+                        className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center space-x-1.5 transition shadow-lg shadow-indigo-600/30"
+                      >
+                        <LogIn className="w-3.5 h-3.5" />
+                        <span>Google দিয়ে সাইন ইন করুন</span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
-            )}
 
-            <div className="p-3.5 bg-slate-950/60 rounded-xl border border-slate-800 text-xs text-slate-300 leading-relaxed space-y-1.5">
-              <p className="font-semibold text-slate-200">গুরুত্বপূর্ণ তথ্য (Render Free & Starter Tier):</p>
-              <p>
-                ১) এই প্রজেক্টে Firebase Firestore Security Rules (`firestore.rules`) ও Google Sign-In সক্রিয় করা হয়েছে।
-              </p>
-              <p>
-                ২) ব্রাউজার থেকে অ্যাডমিন Google অ্যাকাউন্টে সাইন ইন থাকলে সকল ইউজার, ম্যানেজার, অফার, স্মার্টলিঙ্ক, পেমেন্ট, কনভার্সন ও সেটিংস Cloud Firestore-এ স্থায়ীভাবে সংরক্ষিত থাকে এবং Render-এর সার্ভার রিস্টার্ট হলেও রিস্টোর হয়ে যায়।
-              </p>
-              <p className="text-slate-400">
-                ৩) নোট: Google-hosted Starter Tier প্রজেক্টে ব্যাকএন্ড সার্ভার (`server.ts`) থেকে সরাসরি Firebase Admin SDK দিয়ে Firestore-এ লেখা যায় না (এর জন্য নিজস্ব GCP প্রজেক্টে Billing/IAM আপগ্রেড প্রয়োজন)। তাই অ্যাডমিন ব্রাউজার সেশন থেকেই নিরাপদভাবে সকল ডেটা Cloud Firestore-এ সিঙ্ক হয়।
-              </p>
+              {(isRenderOrExternalHost || (syncError && syncError.includes('unauthorized-domain'))) && (
+                <div className="p-4 rounded-xl bg-amber-950/50 border border-amber-500/40 text-xs text-amber-100 space-y-2.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-center space-x-2 font-bold text-amber-300">
+                      <Globe className="w-4 h-4 shrink-0" />
+                      <span>Render / Custom Domain Notice (auth/unauthorized-domain)</span>
+                    </div>
+                    {currentHost && (
+                      <div className="flex items-center space-x-1.5 bg-slate-950/90 border border-amber-500/30 rounded-lg px-2.5 py-1">
+                        <span className="text-[11px] text-slate-400">Current Domain:</span>
+                        <code className="font-mono text-[11px] text-amber-300 select-all">
+                          {currentHost}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={handleCopyDomain}
+                          className="ml-1 p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
+                          title="Copy domain"
+                        >
+                          {copiedDomain ? (
+                            <Check className="w-3 h-3 text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-amber-100/90 leading-relaxed">
+                    Google-এর বিল্ট-ইন প্রজেক্টে কেবল <code className="font-mono text-amber-300">*.run.app</code> ও <code className="font-mono text-amber-300">localhost</code> অনুমোদিত থাকে। তাই Render ডোমেইন (<code className="font-mono text-amber-300">{currentHost}</code>) থেকে সরাসরি Google Sign-In চালাতে চাইলে:
+                  </p>
+                  <ul className="list-disc pl-4 space-y-1 text-[11px] text-amber-200/90">
+                    <li>
+                      Render Dashboard-এর <span className="font-semibold text-white">Environment Variables</span>-এ আপনার নিজস্ব Firebase প্রজেক্টের <code className="font-mono">VITE_FIREBASE_*</code> ভ্যালুগুলো সেট করে রিডেপ্লয় করুন এবং আপনার Firebase Console &gt; Authentication &gt; Settings &gt; Authorized domains-এ <code className="font-mono">{currentHost}</code> যোগ করুন।
+                    </li>
+                    <li>
+                      অথবা AI Studio অ্যাপ URL (<code className="font-mono">*.run.app</code>) থেকে Cloud Firestore Sync ব্যবহার করুন, এবং Render-এর জন্য নিচের <span className="font-semibold text-white">JSON Backup & Restore</span> ব্যবহার করুন।
+                    </li>
+                  </ul>
+                </div>
+              )}
+
+              {syncError && (
+                <div className="p-3 rounded-xl bg-rose-950/70 border border-rose-500/40 text-xs text-rose-200 flex items-start justify-between gap-2">
+                  <div className="flex items-start space-x-2">
+                    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                    <span>{syncError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={clearSyncError}
+                    className="text-[11px] text-rose-300 hover:text-white underline shrink-0"
+                  >
+                    বন্ধ করুন
+                  </button>
+                </div>
+              )}
+
+              {backupError && (
+                <div className="p-3 rounded-xl bg-rose-950/70 border border-rose-500/40 text-xs text-rose-200 flex items-start justify-between gap-2">
+                  <div className="flex items-start space-x-2">
+                    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                    <span>{backupError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setBackupError(null)}
+                    className="text-[11px] text-rose-300 hover:text-white underline shrink-0"
+                  >
+                    বন্ধ করুন
+                  </button>
+                </div>
+              )}
+
+              {firebaseNotice && (
+                <div className="p-3 rounded-xl bg-emerald-950/70 border border-emerald-500/40 text-xs text-emerald-200 flex items-center space-x-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>{firebaseNotice}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Project ID</span>
+                  <p className="text-slate-200 font-mono text-[11px] mt-1 break-all">
+                    {FIREBASE_APP_INFO.projectId}
+                  </p>
+                </div>
+                <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Firestore Database</span>
+                  <p className="text-indigo-300 font-mono text-[11px] mt-1 break-all">
+                    {FIREBASE_APP_INFO.databaseId}
+                  </p>
+                </div>
+                <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Sync Account Status</span>
+                  <p
+                    className={`font-semibold text-[11px] mt-1 ${
+                      firebaseUser && isAdminEmail
+                        ? 'text-emerald-400'
+                        : firebaseUser
+                        ? 'text-amber-400'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    {firebaseUser && isAdminEmail
+                      ? `সংযুক্ত (${firebaseUser.email})`
+                      : firebaseUser
+                      ? `ভিন্ন ইমেইল (${firebaseUser.email}) — অ্যাডমিন ইমেইল নয়`
+                      : isConnected
+                      ? 'সাইন ইন করা নেই'
+                      : 'অফলাইন / কনফিগারেশন ত্রুটি'}
+                  </p>
+                </div>
+              </div>
+
+              {firebaseUser && !isAdminEmail && (
+                <div className="p-3.5 rounded-xl bg-amber-950/50 border border-amber-500/40 text-xs text-amber-200 leading-relaxed">
+                  বর্তমানে আপনি <span className="font-mono font-semibold">{firebaseUser.email}</span> দিয়ে সাইন ইন করেছেন। ক্লাউড ডেটাবেজ সিঙ্ক করার জন্য অনুগ্রহ করে Sign Out করে আপনার অ্যাডমিন Google অ্যাকাউন্ট (<span className="font-mono">onlineinkam048@gmail.com</span> অথবা <span className="font-mono">clickdealeradmin@gmail.com</span>) দিয়ে সাইন ইন করুন।
+                </div>
+              )}
+
+              {firebaseUser && isAdminEmail && (
+                <div className="p-4 rounded-xl bg-slate-950/80 border border-slate-800 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center space-x-2 text-xs font-semibold text-emerald-400">
+                        <ShieldCheck className="w-4 h-4" />
+                        <span>অটো-সিঙ্ক চালু আছে (সকল পরিবর্তন স্বয়ংক্রিয়ভাবে Firestore-এ সেভ হয়)</span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-1">
+                        {lastSyncedAt
+                          ? `সর্বশেষ সিঙ্ক: ${new Date(lastSyncedAt).toLocaleString()}`
+                          : 'যেকোনো পরিবর্তন ২.৫ সেকেন্ডের মধ্যে স্বয়ংক্রিয়ভাবে ব্যাকআপ হবে।'}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isSyncing}
+                        onClick={() => {
+                          setFirebaseNotice(null);
+                          setBackupError(null);
+                          void backupNow(true).then((res) => {
+                            if (res) {
+                              setFirebaseNotice(
+                                `সফলভাবে ক্লাউডে ব্যাকআপ হয়েছে (আপডেট: ${res.pushedDocs} ডকুমেন্ট, মুছে ফেলা: ${res.deletedDocs})।`
+                              );
+                            }
+                          });
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center space-x-1.5 transition"
+                      >
+                        {isSyncing ? (
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <UploadCloud className="w-3.5 h-3.5" />
+                        )}
+                        <span>এখনই ক্লাউডে সেভ করুন</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isSyncing}
+                        onClick={() => {
+                          setFirebaseNotice(null);
+                          setBackupError(null);
+                          void restoreNow(true).then((res) => {
+                            if (res) {
+                              setFirebaseNotice(
+                                res.pulledDocs > 0
+                                  ? `ক্লাউড থেকে সফলভাবে ${res.pulledDocs}টি রেকর্ড রিস্টোর করা হয়েছে এবং সার্ভারে সিঙ্ক হয়েছে।`
+                                  : 'ক্লাউডে এখনো কোনো সংরক্ষিত ডেটা নেই।'
+                              );
+                            }
+                          });
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center space-x-1.5 transition"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>ক্লাউড থেকে রিস্টোর করুন</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {lastSyncSummary && (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-800/80 text-[11px]">
+                      <div className="p-2 rounded-lg bg-slate-900 text-slate-300">
+                        Users: <span className="font-bold text-white">{lastSyncSummary.collections.users}</span>
+                      </div>
+                      <div className="p-2 rounded-lg bg-slate-900 text-slate-300">
+                        Managers: <span className="font-bold text-white">{lastSyncSummary.collections.managers}</span>
+                      </div>
+                      <div className="p-2 rounded-lg bg-slate-900 text-slate-300">
+                        Offers: <span className="font-bold text-white">{lastSyncSummary.collections.offers}</span>
+                      </div>
+                      <div className="p-2 rounded-lg bg-slate-900 text-slate-300">
+                        Smartlinks: <span className="font-bold text-white">{lastSyncSummary.collections.smartlinks}</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Full Network Backup & Restore (.json Snapshot) - Works everywhere including Render */}
+              <div className="p-4 rounded-xl bg-slate-950/90 border border-indigo-500/30 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center space-x-2 text-xs font-bold text-indigo-300">
+                      <Cloud className="w-4 h-4" />
+                      <span>Full Network Backup & Restore (.json Snapshot)</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
+                      Google Sign-In ছাড়াই Render বা যেকোনো ডোমেইন থেকে সকল ইউজার, ম্যানেজার, অফার, স্মার্টলিঙ্ক, পেমেন্ট ও সেটিংস এক ক্লিকে JSON ফাইলে ব্যাকআপ ও রিস্টোর করুন।
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleDownloadSnapshot}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center space-x-1.5 transition"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>সম্পূর্ণ ব্যাকআপ ডাউনলোড (.json)</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => backupFileRef.current?.click()}
+                      className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs font-semibold flex items-center space-x-1.5 transition"
+                    >
+                      <UploadCloud className="w-3.5 h-3.5" />
+                      <span>ব্যাকআপ ফাইল রিস্টোর করুন (.json)</span>
+                    </button>
+
+                    <input
+                      ref={backupFileRef}
+                      type="file"
+                      accept="application/json,.json"
+                      onChange={handleImportSnapshotFile}
+                      className="hidden"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-3.5 bg-slate-950/60 rounded-xl border border-slate-800 text-xs text-slate-300 leading-relaxed space-y-1.5">
+                <p className="font-semibold text-slate-200">গুরুত্বপূর্ণ তথ্য (Render Free & Starter Tier):</p>
+                <p>
+                  ১) এই প্রজেক্টে Firebase Firestore Security Rules (`firestore.rules`) ও Google Sign-In সক্রিয় করা হয়েছে।
+                </p>
+                <p>
+                  ২) ব্রাউজার থেকে অ্যাডমিন Google অ্যাকাউন্টে সাইন ইন থাকলে সকল ইউজার, ম্যানেজার, অফার, স্মার্টলিঙ্ক, পেমেন্ট, কনভার্সন ও সেটিংস Cloud Firestore-এ স্থায়ীভাবে সংরক্ষিত থাকে এবং Render-এর সার্ভার রিস্টার্ট হলেও রিস্টোর হয়ে যায়।
+                </p>
+                <p className="text-slate-400">
+                  ৩) Render-এ নিজস্ব Firebase প্রজেক্ট ব্যবহার করতে চাইলে `.env.example` অনুযায়ী Render Environment Variables-এ `VITE_FIREBASE_*` সেট করুন এবং সেই প্রজেক্টে Render ডোমেইনটি Authorized Domains-এ যোগ করুন।
+                </p>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };
