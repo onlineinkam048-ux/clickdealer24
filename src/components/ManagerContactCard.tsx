@@ -148,7 +148,7 @@ export const ManagerContactCard: React.FC<ManagerContactCardProps> = ({
               <img
                 src={displayPhoto}
                 alt={displayName}
-                className="w-14 h-14 rounded-2xl object-cover border-2 border-indigo-400/60 shadow-md"
+                className="w-14 h-14 rounded-2xl object-cover border-2 border-indigo-400/60 admin-photo-glow shadow-md"
               />
               <span
                 className={`absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full border-2 border-[#0b1120] ${

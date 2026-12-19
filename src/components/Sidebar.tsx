@@ -419,7 +419,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <img
                 src={sidebarLeader.photo}
                 alt={sidebarLeader.name}
-                className="w-18 h-18 sm:w-20 sm:h-20 rounded-2xl object-cover shadow-lg border-2 border-indigo-400/60 group-hover:border-teal-300 transition-all"
+                className="w-18 h-18 sm:w-20 sm:h-20 rounded-2xl object-cover shadow-lg border-2 border-indigo-400/60 admin-photo-glow group-hover:border-teal-300 transition-all"
               />
               <span
                 className={`absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full border-2 border-[#0b1120] ${

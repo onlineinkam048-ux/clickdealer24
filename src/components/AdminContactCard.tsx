@@ -101,7 +101,7 @@ export const AdminContactCard: React.FC<AdminContactCardProps> = ({ currentUser,
               <img
                 src={settings.adminProfile.photo}
                 alt={settings.adminProfile.fullName}
-                className="w-14 h-14 rounded-2xl object-cover border-2 border-indigo-400/60 shadow-md"
+                className="w-14 h-14 rounded-2xl object-cover border-2 border-indigo-400/60 admin-photo-glow shadow-md"
               />
               <button
                 type="button"
