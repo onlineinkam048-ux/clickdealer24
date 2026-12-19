@@ -266,7 +266,7 @@ export const OffersView: React.FC<OffersViewProps> = ({ currentUser: initialUser
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedOfferId, setCopiedOfferId] = useState<string | null>(null);
   const [expandedOfferId, setExpandedOfferId] = useState<string | null>(null);
-  const [viewLayout, setViewLayout] = useState<'stacked' | 'table'>('stacked');
+  const [viewLayout, setViewLayout] = useState<'stacked' | 'table'>('table');
   const [testClickResult, setTestClickResult] = useState<string | null>(null);
   const [requestSuccessNotice, setRequestSuccessNotice] = useState<string | null>(null);
 

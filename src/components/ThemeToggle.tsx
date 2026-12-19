@@ -9,6 +9,9 @@ export const ThemeToggle: React.FC = () => {
     if (savedTheme === 'light') {
       setIsDarkMode(false);
       document.body.classList.add('light-mode');
+    } else {
+      setIsDarkMode(true);
+      document.body.classList.remove('light-mode');
     }
   }, []);
 
@@ -27,10 +30,10 @@ export const ThemeToggle: React.FC = () => {
   return (
     <button
       onClick={toggleTheme}
-      className={`flex items-center p-1 rounded-full w-14 h-7 relative transition-all duration-300 ${
+      className={`flex items-center p-1 rounded-full w-14 h-7 relative transition-all duration-300 shrink-0 ${
         isDarkMode ? 'bg-indigo-900 border border-indigo-700' : 'bg-blue-200 border border-blue-300'
       }`}
-      title={isDarkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
+      title={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
     >
       <div
         className={`absolute top-1 w-5 h-5 rounded-full flex items-center justify-center transition-all duration-300 ${

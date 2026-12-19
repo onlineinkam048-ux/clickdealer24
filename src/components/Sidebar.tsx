@@ -410,7 +410,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
 
         {/* TOP SECTION: Official Network Admin or Network Manager Profile Card */}
-        <div className="p-3.5 border-b border-slate-800/80 bg-gradient-to-b from-slate-900/90 to-[#0b0f1a]">
+        <div className="m-2.5 admin-profile-glow-frame">
+          <div className="admin-profile-surface rounded-[15px] p-3.5">
           {!effectiveCollapsed ? (
           <div className="flex flex-col items-center text-center">
             {/* Photo with Online Badge */}
@@ -418,11 +419,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <img
                 src={sidebarLeader.photo}
                 alt={sidebarLeader.name}
-                className="w-18 h-18 sm:w-20 sm:h-20 rounded-2xl object-cover shadow-lg border-2 border-indigo-500/40 group-hover:border-indigo-400 transition-all"
+                className="w-18 h-18 sm:w-20 sm:h-20 rounded-2xl object-cover shadow-lg border-2 border-indigo-400/60 group-hover:border-teal-300 transition-all"
               />
               <span
-                className={`absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full border-2 border-[#0b0f1a] ${
-                  sidebarLeader.isOnline ? 'bg-emerald-500 ring-2 ring-emerald-500/40' : 'bg-slate-500'
+                className={`absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full border-2 border-[#0b1120] ${
+                  sidebarLeader.isOnline ? 'bg-emerald-400 ring-2 ring-emerald-400/40' : 'bg-slate-500'
                 }`}
                 title={sidebarLeader.isOnline ? 'Online now (Asia/Dhaka)' : 'Offline'}
               />
@@ -431,7 +432,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {/* Name */}
             <h3
               onClick={() => setShowFullDetails(!showFullDetails)}
-              className="text-xs sm:text-sm font-bold text-white tracking-wide mt-2 hover:text-indigo-300 cursor-pointer transition-colors"
+              className="text-xs sm:text-sm font-bold text-white tracking-wide mt-2 hover:text-teal-200 cursor-pointer transition-colors"
             >
               {sidebarLeader.name}
             </h3>
@@ -495,7 +496,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {/* Details accordion toggle button */}
             <button
               onClick={() => setShowFullDetails(!showFullDetails)}
-              className="mt-2 text-[10px] text-slate-400 hover:text-indigo-300 flex items-center space-x-1 font-medium transition-colors"
+              className="mt-2 text-[10px] text-slate-300 hover:text-teal-200 flex items-center space-x-1 font-medium transition-colors"
             >
               <span>{showFullDetails ? 'Hide Info' : 'Show All Profile Info'}</span>
               {showFullDetails ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
@@ -655,7 +656,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           </div>
         )}
-      </div>
+          </div>
+        </div>
 
       {/* Nav List */}
       <div className="flex-1 overflow-y-auto px-3 py-4 space-y-6">

@@ -140,50 +140,48 @@ export const ManagerContactCard: React.FC<ManagerContactCardProps> = ({
   }
 
   return (
-    <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900/95 via-[#0e1628]/90 to-[#13132e]/90 border border-slate-700/60 p-4 sm:p-5 shadow-xl">
-      {/* Background ambient glow */}
-      <div className="absolute top-0 right-0 w-32 h-32 bg-purple-500/10 rounded-full blur-2xl pointer-events-none" />
-
-      <div className="flex items-start justify-between">
-        <div className="flex items-center space-x-3.5">
-          <div className="relative">
-            <img
-              src={displayPhoto}
-              alt={displayName}
-              className="w-14 h-14 rounded-2xl object-cover border-2 border-indigo-500/50 shadow-md"
-            />
-            <span
-              className={`absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full border-2 border-[#0e1628] ${
-                isOnline ? 'bg-emerald-500 ring-2 ring-emerald-500/30' : 'bg-slate-500'
-              }`}
-              title={isOnline ? 'Online now' : 'Offline'}
-            />
-          </div>
-          <div>
-            <div className="flex items-center space-x-2 flex-wrap gap-y-1">
-              <h3 className="text-sm font-bold text-white tracking-wide">{displayName}</h3>
-              <span className="font-bengali-fancy flex items-center space-x-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-gradient-to-r from-red-700 via-rose-700 to-emerald-700 text-white border border-emerald-400/40 shadow-sm">
-                <Briefcase className="w-2.5 h-2.5 mr-0.5" />
-                নেটওয়ার্ক ম্যানেজার
-              </span>
+    <div className="admin-profile-glow-frame">
+      <div className="relative overflow-hidden rounded-[15px] admin-profile-surface p-4 sm:p-5 text-white">
+        <div className="flex items-start justify-between">
+          <div className="flex items-center space-x-3.5">
+            <div className="relative">
+              <img
+                src={displayPhoto}
+                alt={displayName}
+                className="w-14 h-14 rounded-2xl object-cover border-2 border-indigo-400/60 shadow-md"
+              />
+              <span
+                className={`absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full border-2 border-[#0b1120] ${
+                  isOnline ? 'bg-emerald-400 ring-2 ring-emerald-400/40' : 'bg-slate-500'
+                }`}
+                title={isOnline ? 'Online now' : 'Offline'}
+              />
             </div>
-            <p className="text-xs text-slate-300 flex items-center space-x-1 mt-0.5">
-              <Mail className="w-3 h-3 text-slate-400" />
-              <span>{displayEmail}</span>
-            </p>
-            {phone && (
-              <p className="text-xs text-slate-300 flex items-center space-x-1 mt-0.5 font-mono">
-                <Phone className="w-3 h-3 text-slate-400" />
-                <span>{phone}</span>
+            <div>
+              <div className="flex items-center space-x-2 flex-wrap gap-y-1">
+                <h3 className="text-sm font-bold text-white tracking-wide">{displayName}</h3>
+                <span className="font-bengali-fancy flex items-center space-x-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-gradient-to-r from-red-700 via-rose-700 to-emerald-700 text-white border border-emerald-400/40 shadow-sm">
+                  <Briefcase className="w-2.5 h-2.5 mr-0.5" />
+                  নেটওয়ার্ক ম্যানেজার
+                </span>
+              </div>
+              <p className="text-xs text-slate-300 flex items-center space-x-1 mt-0.5">
+                <Mail className="w-3 h-3 text-slate-400" />
+                <span>{displayEmail}</span>
               </p>
-            )}
-            <p className="text-[10px] text-emerald-400 font-medium flex items-center space-x-1 mt-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              <span>24/7 Active Manager Support</span>
-            </p>
+              {phone && (
+                <p className="text-xs text-slate-300 flex items-center space-x-1 mt-0.5 font-mono">
+                  <Phone className="w-3 h-3 text-slate-400" />
+                  <span>{phone}</span>
+                </p>
+              )}
+              <p className="text-[10px] text-emerald-400 font-medium flex items-center space-x-1 mt-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                <span>24/7 Active Manager Support</span>
+              </p>
+            </div>
           </div>
         </div>
-      </div>
 
       {/* FULL PHYSICAL ADDRESS BOX (সকল ঠিকানা) — Identical layout to AdminContactCard */}
       <div className="mt-3.5 p-2.5 rounded-xl bg-slate-950/80 border border-slate-800 text-[11px] text-slate-300 space-y-1">
@@ -201,18 +199,18 @@ export const ManagerContactCard: React.FC<ManagerContactCardProps> = ({
       </div>
 
       {/* BOTTOM ACTION ROW — Identical layout to AdminContactCard */}
-      <div className="mt-3.5 pt-3 border-t border-slate-800/80 flex items-center justify-between gap-2">
+      <div className="mt-3.5 pt-3 border-t border-white/10 flex items-center justify-between gap-2">
         <div className="flex items-center space-x-2 flex-wrap gap-y-1.5">
           {telegram && (
             <a
               href={telegramUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 border border-sky-500/30 text-xs font-semibold transition-all hover:scale-102"
+              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-400/30 text-xs font-semibold transition-all"
             >
               <Send className="w-3.5 h-3.5" />
               <span>{telegram}</span>
-              <ExternalLink className="w-2.5 h-2.5 opacity-60 ml-0.5" />
+              <ExternalLink className="w-2.5 h-2.5 opacity-70 ml-0.5" />
             </a>
           )}
           {whatsapp && (
@@ -220,15 +218,16 @@ export const ManagerContactCard: React.FC<ManagerContactCardProps> = ({
               href={whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-xs font-semibold transition-all hover:scale-102"
+              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-400/30 text-xs font-semibold transition-all"
             >
               <MessageCircle className="w-3.5 h-3.5" />
               <span>{whatsapp}</span>
-              <ExternalLink className="w-2.5 h-2.5 opacity-60 ml-0.5" />
+              <ExternalLink className="w-2.5 h-2.5 opacity-70 ml-0.5" />
             </a>
           )}
         </div>
-        <span className="text-[11px] text-slate-400 hidden sm:inline">Official Manager</span>
+        <span className="text-[11px] font-medium text-slate-400 hidden sm:inline">Official Manager</span>
+      </div>
       </div>
     </div>
   );

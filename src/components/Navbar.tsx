@@ -200,7 +200,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               className="text-left min-w-0"
             >
               <div className="flex items-center min-w-0">
-                <BrandName3D name={settings.brandName || 'CLICK☄DEALER'} size="md" />
+                <BrandName3D name="CLICK☄DEALER" size="md" />
               </div>
               <p className="text-[10px] text-slate-400 tracking-wide leading-tight whitespace-nowrap">
                 {settings.brandTagline || 'PERFORMANCE AFFILIATE NETWORK'}
@@ -213,13 +213,13 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="hidden md:flex items-center flex-1 max-w-md mx-4">
           <button
             onClick={onOpenSearchModal}
-            className="w-full flex items-center justify-between px-3.5 py-1.5 text-xs text-slate-400 bg-slate-900/80 hover:bg-slate-850 border border-slate-800 rounded-lg transition-colors group shadow-inner"
+            className="w-full flex items-center justify-between gap-2 px-3.5 py-1.5 text-xs text-slate-400 bg-slate-900/80 hover:bg-slate-800/80 border border-slate-800 rounded-lg transition-colors group shadow-inner min-w-0"
           >
-            <div className="flex items-center space-x-2">
-              <Search className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-400" />
-              <span>Search offers, publishers, click IDs, conversions...</span>
+            <div className="flex items-center space-x-2 min-w-0">
+              <Search className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-400 shrink-0" />
+              <span className="truncate">Search offers, publishers, click IDs, conversions...</span>
             </div>
-            <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">
+            <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700 shrink-0">
               ⌘K
             </kbd>
           </button>
